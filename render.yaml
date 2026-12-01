@@ -1,0 +1,21 @@
+# Render "Blueprint": cómo publicar el servidor en https://render.com
+# En Render: New + → Blueprint → elige este repositorio. Render lee este archivo.
+services:
+  - type: web
+    name: domino-servidor
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    # Virginia (EE. UU. este) es la región de Render más cerca de RD.
+    region: virginia
+    healthCheckPath: /salud
+    autoDeploy: true # cada push a main publica una versión nueva
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Render inventa un secreto largo y aleatorio. Nunca lo subas a GitHub.
+      - key: JWT_SECRETO
+        generateValue: true
+      # La URL de tu base de datos de Neon. Render te la pide al crear el Blueprint.
+      - key: DATABASE_URL
+        sync: false

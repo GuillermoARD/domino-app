@@ -1,0 +1,12 @@
+# Lo que NO se manda a Docker al construir (más rápido y sin secretos).
+**/node_modules
+**/dist
+**/.datos-dev
+.git
+.github
+disenos
+apps/app/*
+!apps/app/package.json
+**/*.test.ts
+**/pruebas
+*.md

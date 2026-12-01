@@ -1,0 +1,47 @@
+# Integración continua: en cada push y pull request, GitHub revisa que todo compile y pase los tests.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    name: Tipos y tests
+    runs-on: ubuntu-latest
+    # Un PostgreSQL de verdad para correr también los tests del servidor contra él.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: domino
+          POSTGRES_PASSWORD: domino
+          POSTGRES_DB: pruebas
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U domino"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests (PGlite)
+        run: npm test
+      - name: Tests del servidor contra PostgreSQL real
+        run: npm test -w @domino/servidor
+        env:
+          BD_PRUEBAS_URL: postgres://domino:domino@localhost:5432/pruebas
+
+  docker:
+    name: Imagen Docker del servidor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t domino-servidor .

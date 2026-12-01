@@ -13,6 +13,7 @@ import type { Firmador } from './cuentas/tokens.js';
 import { buscarUsuario, iniciarSesion, registrar, usuarioPublico } from './cuentas/usuarios.js';
 import { ErrorParaUsuario } from './errores.js';
 import { esquemaCredenciales, mensajeDeError } from './esquemas.js';
+import { crearLimitador, type OpcionesLimitador } from './limitador.js';
 import type { Banco } from './monedas/banco.js';
 import { CIUDADES } from './progreso/ciudades.js';
 import type { ErrorApi, RespuestaAuth, RespuestaBono, RespuestaCiudades, RespuestaYo } from './protocolo.js';
@@ -25,6 +26,8 @@ export interface DependenciasHttp {
   avisarCuenta: (usuarioId: number) => void;
   /** ¿Está sentado en una mesa ahora mismo? */
   estaEnMesa: (usuarioId: number) => boolean;
+  /** Límite de intentos de login/registro por IP (por defecto 10 cada 15 minutos). */
+  limiteAcceso?: OpcionesLimitador;
 }
 
 /** Lo que el middleware de autenticación deja en `res.locals`. */
@@ -35,6 +38,10 @@ interface ConSesion {
 export function crearApiHttp(dep: DependenciasHttp): express.Express {
   const app = express();
   app.disable('x-powered-by'); // no decirle a nadie qué servidor usamos
+  // En Render (y casi cualquier hosting) hay un proxy delante: la IP real del
+  // jugador viene en la cabecera X-Forwarded-For. Confiamos en UN proxy.
+  app.set('trust proxy', 1);
+  const limitarAcceso = crearLimitador(dep.limiteAcceso ?? { maximo: 10, ventanaMs: 15 * 60_000 });
   app.use(express.json({ limit: '10kb' })); // nadie necesita mandar más que eso
 
   // CORS: permite que la versión web de la app (otro puerto) llame a la API.
@@ -60,13 +67,13 @@ export function crearApiHttp(dep: DependenciasHttp): express.Express {
     res.json({ ok: true });
   });
 
-  app.post('/api/registro', async (req, res) => {
+  app.post('/api/registro', limitarAcceso, async (req, res) => {
     const { nombre, contrasena } = esquemaCredenciales.parse(req.body);
     const usuario = await registrar(dep.bd, nombre, contrasena);
     res.status(201).json({ token: await dep.firmador.firmar(usuario.id), usuario: usuarioPublico(usuario) } satisfies RespuestaAuth);
   });
 
-  app.post('/api/login', async (req, res) => {
+  app.post('/api/login', limitarAcceso, async (req, res) => {
     const { nombre, contrasena } = esquemaCredenciales.parse(req.body);
     const usuario = await iniciarSesion(dep.bd, nombre, contrasena);
     res.json({ token: await dep.firmador.firmar(usuario.id), usuario: usuarioPublico(usuario) } satisfies RespuestaAuth);

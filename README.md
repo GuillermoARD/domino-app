@@ -24,7 +24,7 @@ Monorepo en TypeScript con tres partes que comparten tipos:
 ## Tests
 
 ```bash
-npm test          # 173 tests: reglas, simulación de miles de manos, banco, API y servidor con clientes Socket.IO reales
+npm test          # 174 tests: reglas, simulación de miles de manos, banco, API y servidor con clientes Socket.IO reales
 # Por defecto la base de datos de los tests es PGlite (Postgres dentro de Node). Para usar un Postgres real:
 BD_PRUEBAS_URL=postgres://usuario:clave@localhost:5432/pruebas npm test -w @domino/servidor
 npm run typecheck # tipos de los tres paquetes
@@ -51,6 +51,23 @@ npm run dev:app
 
 Si el celular no conecta con el servidor, revisa que el firewall de Windows permita Node.js en redes privadas (puerto 3000).
 
+## Publicar el servidor en internet (gratis)
+
+El servidor se publica con Docker en **Render** y la base de datos va en **Neon** (PostgreSQL). Los dos tienen plan gratis y se entra con la cuenta de GitHub.
+
+1. **Base de datos (Neon):** entra a [neon.tech](https://neon.tech) con GitHub → *New project* → nombre `domino`, región **AWS US East (N. Virginia)** → copia la *connection string* (empieza con `postgres://` y termina con `?sslmode=require`).
+2. **Servidor (Render):** entra a [render.com](https://render.com) con GitHub → *New +* → **Blueprint** → elige este repositorio. Render lee [`render.yaml`](render.yaml) y te pide `DATABASE_URL`: pega la de Neon. El `JWT_SECRETO` lo inventa Render solo.
+3. Espera a que termine el primer *deploy* (unos 5 minutos). Tu servidor queda en una URL como `https://domino-servidor.onrender.com`. Para probarlo, abre `https://…onrender.com/salud`: tiene que responder `{"ok":true}`.
+4. **La app:** en `apps/app/`, copia `.env.example` como `.env` y pon tu URL. Reinicia `npm run dev:app`. Ahora puedes jugar desde cualquier lugar, no solo en tu WiFi.
+
+Las tablas se crean solas al arrancar (migraciones). Cada `git push` a `main` publica una versión nueva.
+
+> **Plan gratis de Render:** si nadie usa el servidor por 15 minutos, se "duerme", y la primera conexión tarda ~1 minuto en despertarlo. Para una app de verdad se usa el plan pagado (7 USD/mes).
+
+## Integración continua
+
+En cada push, [GitHub Actions](.github/workflows/ci.yml) revisa los tipos, corre todos los tests (también contra un PostgreSQL 16 real) y construye la imagen Docker.
+
 ## Estado
 
 - [x] Lógica completa del juego y bot
@@ -58,5 +75,6 @@ Si el celular no conecta con el servidor, revisa que el firewall de Windows perm
 - [x] App: inicio, sala de espera y mesa jugable en línea
 - [x] Cuentas de usuario, monedas (entrada, bote, comisión del 10 %, bono diario y de rescate) con PostgreSQL
 - [x] Mesas por ciudad con emparejamiento automático y niveles (Santiago, Santo Domingo y Punta Cana), práctica contra la IA
+- [x] Listo para producción: Docker, Render + Neon, límite de intentos de login, CI con GitHub Actions
 - [ ] Ranked (rango propio, parejas fijas), comprar monedas
 - [ ] Publicación en Play Store

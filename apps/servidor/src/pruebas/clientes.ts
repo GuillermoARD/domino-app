@@ -19,7 +19,14 @@ export async function servidorDePrueba(
   opciones: Partial<Omit<OpcionesServidor, 'bd' | 'firmador'>> = {},
 ): Promise<ServidorEnMarcha & { bd: BaseDatos; url: string }> {
   const bd = await crearBdPrueba();
-  const s = await iniciarServidor({ bd, firmador: crearFirmador('secreto-de-pruebas-'.repeat(3)), puerto: 0, ...opciones });
+  const s = await iniciarServidor({
+    bd,
+    firmador: crearFirmador('secreto-de-pruebas-'.repeat(3)),
+    puerto: 0,
+    // Los tests crean muchas cuentas desde la misma IP: subimos el límite.
+    limiteAcceso: { maximo: 10_000, ventanaMs: 60_000 },
+    ...opciones,
+  });
   return {
     ...s,
     bd,

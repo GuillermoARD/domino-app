@@ -2,3 +2,7 @@ node_modules/
 dist/
 coverage/
 .datos-dev/
+
+# Variables de entorno locales (el .env.example sí se sube)
+.env
+.env.local

@@ -105,6 +105,15 @@ tsconfig.base.json                  Config de TypeScript compartida
 - Contra la IA: `gestor.crearMesaLlena([yo], modo, opciones, { contraIA: true })` llena los demás asientos con bots (`esBot`, nombres José, María, Kelvin...). Sin cobro, sin XP, sin fila en la BD. La IA "piensa" `msBot` (900 ms). Salir de una mesa contra la IA la borra.
 - Eventos nuevos: `cola:entrar`, `cola:salir`, `mesa:contraIA` (app → servidor); `cola:estado`, `cuenta:actualizada` (servidor → app, reemplaza a `cuenta:monedas`). `GET /api/ciudades`. `UsuarioPublico` trae nivel, xp, xpNivelActual y xpSiguienteNivel.
 
+### Producción
+- `Dockerfile` (raíz): dos etapas; instala SOLO `@domino/juego` y `@domino/servidor` (nada de Expo); corre como usuario `node`; `HEALTHCHECK` a `/salud`. `.dockerignore` deja fuera la app (menos su package.json, que `npm ci` necesita).
+- `render.yaml`: Blueprint de Render (Docker, plan free, región virginia, `JWT_SECRETO` generado, `DATABASE_URL` se pide al crear → Neon, región us-east-1).
+- En producción (`NODE_ENV=production`) son obligatorios `DATABASE_URL` y `JWT_SECRETO`. `SIGTERM` cierra con calma. `trust proxy` = 1 (IP real detrás del proxy de Render).
+- `limitador.ts`: 10 intentos de login/registro por IP cada 15 min → 429.
+- App: `apps/app/.env` con `EXPO_PUBLIC_SERVIDOR_URL` (ver `.env.example`).
+- CI: `.github/workflows/ci.yml` (typecheck + tests con PGlite + tests del servidor contra Postgres 16 + docker build).
+- **En la sesión en la nube**, Docker necesita `--network host`, el builder clásico (`DOCKER_BUILDKIT=0`) si Docker Hub da 429, y el certificado del proxy (copiar `/root/.ccr/ca-bundle.crt` al contexto y `NODE_EXTRA_CA_CERTS` en una copia del Dockerfile). Nada de eso va en el Dockerfile del repo.
+
 ### Protocolo Socket.IO (resumen)
 - Conexión: `io(url, { auth: { token } })` con el JWT de la API. El servidor responde con `sesion:iniciada` ({ jugadorId, nombre, monedas, reconectado }) y avisa cambios de saldo con `cuenta:monedas`.
 - App → servidor (con respuesta `{ ok: true, ... } | { ok: false, error }`): `mesa:crear`, `mesa:unirse`, `mesa:salir`, `juego:accion`.

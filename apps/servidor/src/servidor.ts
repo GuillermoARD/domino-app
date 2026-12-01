@@ -51,6 +51,8 @@ export interface OpcionesServidor {
   msBotDesconectado?: number;
   /** Cuánto "piensa" la IA en las mesas de práctica. */
   msBot?: number;
+  /** Límite de intentos de login/registro (los tests lo suben). */
+  limiteAcceso?: { maximo: number; ventanaMs: number };
   aleatorio?: Aleatorio;
 }
 
@@ -103,6 +105,7 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
     firmador,
     avisarCuenta,
     estaEnMesa: (usuarioId) => gestor.mesaDe(String(usuarioId)) !== null,
+    ...(opciones.limiteAcceso ? { limiteAcceso: opciones.limiteAcceso } : {}),
   });
   const http = createServer(app);
   const io = new Server<EventosCliente, EventosServidor, Record<string, never>, DatosSocket>(http, {

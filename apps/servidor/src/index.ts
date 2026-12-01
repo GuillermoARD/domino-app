@@ -37,14 +37,17 @@ const servidor = await iniciarServidor({
 });
 console.log(`🁫 Servidor de dominó escuchando en http://localhost:${servidor.puerto} (${url ? 'PostgreSQL' : 'PGlite en ' + CARPETA_DEV})`);
 
-// Al cerrar con Ctrl+C, cerramos las conexiones con calma.
-process.on('SIGINT', () => {
-  console.log('\nCerrando servidor...');
-  void servidor
-    .cerrar()
-    .then(() => bd.cerrar())
-    .then(() => process.exit(0));
-});
+// Al cerrar (Ctrl+C en tu PC, o SIGTERM cuando Render publica una versión nueva),
+// cerramos las conexiones con calma antes de salir.
+for (const senal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(senal, () => {
+    console.log(`\n${senal}: cerrando servidor...`);
+    void servidor
+      .cerrar()
+      .then(() => bd.cerrar())
+      .then(() => process.exit(0));
+  });
+}
 
 /** En desarrollo, un secreto guardado en .datos-dev para no cerrar las sesiones en cada reinicio. */
 function secretoDev(): string | null {
