@@ -253,6 +253,7 @@ export class GestorMesas {
       ultimoConteo: partida.mano.resultado ? (partida.manosTerminadas.at(-1) ?? null) : null,
       ganador: partida.ganador,
       turnoVence: mesa.turnoVence,
+      horaServidor: Date.now(),
     };
   }
 

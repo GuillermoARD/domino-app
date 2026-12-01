@@ -1,17 +1,27 @@
-import { randomInt } from 'node:crypto';
-
 /**
  * Una función que devuelve un entero aleatorio en [0, max).
  *
  * La recibimos como parámetro (inyección de dependencias) por dos razones:
- * - En producción usamos `crypto.randomInt`, que es imposible de predecir.
+ * - En producción usamos Web Crypto (`crypto.getRandomValues`), imposible de predecir.
+ *   Existe igual en Node, en el navegador y en Deno, así esta librería no depende de Node.
  *   Math.random() NO sirve en un juego con monedas: se puede llegar a adivinar.
  * - En los tests pasamos un generador con semilla, así el resultado es siempre
  *   el mismo y podemos comprobarlo.
  */
 export type Aleatorio = (max: number) => number;
 
-export const aleatorioSeguro: Aleatorio = (max) => randomInt(max);
+export const aleatorioSeguro: Aleatorio = (max) => {
+  if (!Number.isInteger(max) || max <= 0 || max > 0x100000000) throw new RangeError(`max inválido: ${max}`);
+  // Para que todos los resultados tengan la misma probabilidad, descartamos los
+  // números del final que "sobran" (si no, los primeros valores saldrían un poquito más).
+  const limite = Math.floor(0x100000000 / max) * max;
+  const buffer = new Uint32Array(1);
+  for (;;) {
+    globalThis.crypto.getRandomValues(buffer);
+    const x = buffer[0]!;
+    if (x < limite) return x % max;
+  }
+};
 
 /**
  * Baraja con el algoritmo Fisher–Yates: recorre el arreglo de atrás hacia

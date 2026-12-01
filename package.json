@@ -12,7 +12,8 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build -w @domino/juego && npm run build -w @domino/servidor",
-    "dev:servidor": "npm run dev -w @domino/servidor"
+    "dev:servidor": "npm run dev -w @domino/servidor",
+    "dev:app": "npm run start -w @domino/app"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

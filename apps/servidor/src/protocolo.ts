@@ -87,6 +87,12 @@ export interface EstadoParaJugador {
   ganador: number | null;
   /** Momento (ms desde 1970, como Date.now()) en que se acaba el turno actual; null si no corre el reloj. */
   turnoVence: number | null;
+  /**
+   * La hora del SERVIDOR al enviar este mensaje. El reloj del celular nunca está
+   * igual que el del servidor: la app calcula la diferencia con esto para que la
+   * cuenta regresiva sea correcta.
+   */
+  horaServidor: number;
 }
 
 export interface EventosServidor {

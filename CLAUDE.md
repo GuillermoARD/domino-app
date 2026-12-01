@@ -46,14 +46,14 @@ Colores: fondo #0E1714, superficie #18261F, borde #2A3B33, verde mesa #1F5E46, d
 
 ## Orden de trabajo
 1. **Lógica del juego en TypeScript puro, con tests** (sin app ni servidor). ✅
-2. **Servidor con Node + Socket.IO.** ← estamos aquí
-3. App con React Native + Expo.
+2. **Servidor con Node + Socket.IO.** ✅ (lo básico; faltan cuentas, BD y matchmaking)
+3. **App con React Native + Expo.** ← estamos aquí
 
 ## Estructura (monorepo con npm workspaces)
 ```
 packages/juego/   @domino/juego     Lógica pura del juego (sin red, sin BD)
 apps/servidor/    @domino/servidor  Node + Socket.IO; usa @domino/juego
-apps/app/         (pendiente)       React Native + Expo
+apps/app/         @domino/app       React Native + Expo (SDK 58) + Expo Router
 disenos/                            Pantallas de referencia en HTML
 tsconfig.base.json                  Config de TypeScript compartida
 ```
@@ -78,6 +78,16 @@ tsconfig.base.json                  Config de TypeScript compartida
 - [ ] Cuentas de usuario + PostgreSQL (monedas, entradas, bote, comisión 10%).
 - [ ] Matchmaking (ranked, amistosas, mesas por ciudad).
 
+### Progreso del paso 3 (app) – `apps/app/src/`
+- [x] `conexion/ConexionProvider.tsx`: un socket para toda la app (Context + `useConexion()`), nombre y token en AsyncStorage, solo acepta estados con `version` más nueva, una jugada a la vez, corrige la diferencia de reloj con `horaServidor`.
+- [x] Pantallas (Expo Router, `src/app/`): `index.tsx` (nombre → crear mesa / unirse con código) y `mesa.tsx` (sala de espera con código, partida, confirmación para abandonar).
+- [x] Componentes: `Ficha` (puntos con Views), `Tablero`, `ResultadoMano`, `Boton`, `Segmentado`. Colores y fuentes en `tema.ts`.
+- [ ] Frases rápidas, sonidos y animaciones de fichas.
+- [ ] Pantallas de Ranking y perfil (diseño en `disenos/`).
+- La app solo importa TIPOS de `@domino/juego` y `@domino/servidor/protocolo` (`import type`): toda la lógica vive en el servidor.
+- URL del servidor (`conexion/url.ts`): `EXPO_PUBLIC_SERVIDOR_URL` o, en desarrollo, la IP de la PC que corre Expo (puerto 3000).
+- Expo: AGENTS.md de `apps/app` pide consultar la documentación de la versión del SDK. El servicio de versiones de Expo está bloqueado en la sesión en la nube; las versiones compatibles salen de `expo/bundledNativeModules.json`.
+
 ### Protocolo Socket.IO (resumen)
 - Conexión: `io(url, { auth: (cb) => cb({ nombre, token }) })`. El servidor responde con `sesion:iniciada` ({ jugadorId, token, nombre, reconectado }).
 - App → servidor (con respuesta `{ ok: true, ... } | { ok: false, error }`): `mesa:crear`, `mesa:unirse`, `mesa:salir`, `juego:accion`.
@@ -88,6 +98,7 @@ tsconfig.base.json                  Config de TypeScript compartida
 - `npm run typecheck` – revisa los tipos de todos los paquetes.
 - `npm run build` – compila juego y servidor a `dist/`.
 - `npm run dev:servidor` – arranca el servidor en el puerto 3000 y se reinicia al guardar.
+- `npm run dev:app` – arranca Expo (QR para Expo Go; `w` para abrir en el navegador).
 - Un solo paquete: `npm test -w @domino/juego`, `npm run test:watch -w @domino/servidor`.
 
 ## Convenciones de código
