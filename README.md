@@ -7,7 +7,7 @@ Monorepo en TypeScript con tres partes que comparten tipos:
 | Paquete | Qué es | Tecnologías |
 |---|---|---|
 | [`packages/juego`](packages/juego) | Lógica pura del juego: fichas, reparto, turnos, robo, tranque, conteo de puntos y un bot | TypeScript, Vitest |
-| [`apps/servidor`](apps/servidor) | Servidor en tiempo real: mesas privadas con código, validación anti-trampas, reconexión y reloj de turno | Node.js, Socket.IO, Zod |
+| [`apps/servidor`](apps/servidor) | API de cuentas y monedas + servidor en tiempo real: mesas privadas con código, validación anti-trampas, reconexión y reloj de turno | Node.js, Express, Socket.IO, PostgreSQL, Zod, JWT |
 | [`apps/app`](apps/app) | App móvil | React Native, Expo, Expo Router |
 
 ## Decisiones de diseño
@@ -16,12 +16,16 @@ Monorepo en TypeScript con tres partes que comparten tipos:
 - **Cada jugador ve solo lo suyo.** El servidor envía a cada uno una *vista* sin las fichas de los demás ni del pozo (hay un test que lo comprueba).
 - **Lógica pura e inmutable.** El estado de la mano avanza con un reducer, `aplicarAccion(estado, jugador, accion)`, sin efectos secundarios. Es fácil de testear y de reutilizar.
 - **Aleatoriedad segura e inyectable.** El barajado usa Web Crypto en producción y un generador con semilla en los tests.
+- **El dinero, en transacciones.** Cobrar la entrada a los 4 jugadores es una sola transacción de PostgreSQL: o pagan todos o no paga nadie. Cada movimiento queda en un libro contable (`movimientos`), la base de datos impide saldos negativos (`CHECK`) y las condiciones van dentro del `UPDATE`, así dos peticiones simultáneas no pueden cobrar un bono dos veces ni pagar un premio doble (hay tests de concurrencia contra Postgres real).
+- **Contraseñas con scrypt y sesiones con JWT.** Nunca se guarda una contraseña tal cual. El SQL siempre usa parámetros, así que no hay inyección SQL.
 - **Pensado para el celular.** Hay reconexión con token de sesión, y si un jugador se desconecta o se le acaba el tiempo, un bot juega por él usando solo lo que ese jugador podría ver.
 
 ## Tests
 
 ```bash
-npm test          # 137 tests: reglas, simulación de miles de manos, servidor con clientes Socket.IO reales
+npm test          # 159 tests: reglas, simulación de miles de manos, banco, API y servidor con clientes Socket.IO reales
+# Por defecto la base de datos de los tests es PGlite (Postgres dentro de Node). Para usar un Postgres real:
+BD_PRUEBAS_URL=postgres://usuario:clave@localhost:5432/pruebas npm test -w @domino/servidor
 npm run typecheck # tipos de los tres paquetes
 ```
 
@@ -39,6 +43,7 @@ npm run dev:servidor
 npm run dev:app
 ```
 
+- **Base de datos:** si no configuras nada, el servidor usa PGlite y guarda los datos en `apps/servidor/.datos-dev/`. Para usar tu PostgreSQL: `DATABASE_URL=postgres://usuario:clave@localhost:5432/domino npm run dev:servidor`. Las tablas se crean solas (migraciones).
 - **En el celular:** escanea el código QR que sale en la terminal 2 con Expo Go.
 - **En el navegador:** en la terminal 2, presiona `w`.
 - Para jugar contra alguien, una persona crea la mesa y la otra se une con el código. Para probar solo, abre la app en el celular y en el navegador a la vez.
@@ -50,6 +55,6 @@ Si el celular no conecta con el servidor, revisa que el firewall de Windows perm
 - [x] Lógica completa del juego y bot
 - [x] Servidor: mesas privadas, reconexión y reloj de turno
 - [x] App: inicio, sala de espera y mesa jugable en línea
-- [ ] Cuentas de usuario y PostgreSQL (monedas, entrada, bote y comisión)
+- [x] Cuentas de usuario, monedas (entrada, bote, comisión del 10 %, bono diario y de rescate) con PostgreSQL
 - [ ] Ranked y matchmaking, mesas por ciudad, modo contra la IA
 - [ ] Publicación en Play Store

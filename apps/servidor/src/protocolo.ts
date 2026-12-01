@@ -20,6 +20,8 @@ export interface DatosCrearMesa {
   modo: ModoJuego;
   conRobo?: boolean;
   puntosParaGanar?: number;
+  /** Monedas que paga cada jugador al empezar (0 = amistosa sin apuesta). */
+  apuesta?: number;
 }
 
 export interface DatosUnirse {
@@ -27,21 +29,18 @@ export interface DatosUnirse {
 }
 
 /**
- * Al conectarse, la app manda esto en `auth`. El token lo da el servidor la primera vez
- * (evento `sesion:iniciada`); la app lo guarda y lo manda en cada reconexión:
- *   io(url, { auth: (cb) => cb({ nombre, token: tokenGuardado }) })
+ * Al conectarse, la app manda en `auth` el token (JWT) que le dio la API al
+ * registrarse o iniciar sesión:  io(url, { auth: (cb) => cb({ token }) })
  */
 export interface DatosConexion {
-  nombre: string;
-  token?: string;
+  token: string;
 }
 
 export interface InfoSesion {
   jugadorId: string;
-  /** Secreto: la app lo guarda y no se lo enseña a nadie. */
-  token: string;
   nombre: string;
-  /** true si recuperó una sesión anterior (y su asiento, si estaba en una mesa). */
+  monedas: number;
+  /** true si volvió a una mesa en la que ya estaba (se le había caído la conexión). */
   reconectado: boolean;
 }
 
@@ -67,6 +66,8 @@ export type EstadoMesa = 'esperando' | 'jugando' | 'terminada';
 export interface InfoMesa {
   codigo: string;
   config: ConfigPartida;
+  /** Entrada por jugador. El bote es apuesta × jugadores. */
+  apuesta: number;
   /** Un lugar por asiento; `null` si el asiento está libre. */
   asientos: (JugadorEnMesa | null)[];
   estado: EstadoMesa;
@@ -98,6 +99,8 @@ export interface EstadoParaJugador {
 export interface EventosServidor {
   /** Justo al conectar: la identidad del jugador. */
   'sesion:iniciada': (sesion: InfoSesion) => void;
+  /** Cambió tu saldo (entrada cobrada, premio, bono...). */
+  'cuenta:monedas': (monedas: number) => void;
   /** Alguien entró, salió o se desconectó. */
   'mesa:actualizada': (mesa: InfoMesa) => void;
   /** Cambió la partida (jugada, robo, pase, mano nueva...). */
@@ -106,8 +109,39 @@ export interface EventosServidor {
 
 /** Datos que el servidor guarda en cada conexión (`socket.data`). Nunca se envían tal cual. */
 export interface DatosSocket {
-  jugadorId: string;
+  usuarioId: number;
   nombre: string;
+}
+
+// ---------------------------------------------------------------------------
+// API HTTP (cuentas y monedas). Todas las rutas empiezan con /api.
+// Las que piden sesión llevan la cabecera  Authorization: Bearer <token>
+// Si algo falla, responden con un código 4xx/5xx y { error: "mensaje" }.
+// ---------------------------------------------------------------------------
+
+export interface UsuarioPublico {
+  id: number;
+  nombre: string;
+  monedas: number;
+}
+
+/** POST /api/registro y POST /api/login, con { nombre, contrasena }. */
+export interface RespuestaAuth {
   token: string;
-  reconectado: boolean;
+  usuario: UsuarioPublico;
+}
+
+/** GET /api/yo */
+export interface RespuestaYo {
+  usuario: UsuarioPublico;
+  bonos: { bonoDiario: boolean; rescate: boolean };
+}
+
+/** POST /api/bonos/diario y POST /api/bonos/rescate */
+export interface RespuestaBono {
+  monedas: number;
+}
+
+export interface ErrorApi {
+  error: string;
 }

@@ -1,9 +1,9 @@
 /**
- * La capa de red: conecta Socket.IO con el GestorMesas.
+ * El servidor: API HTTP (Express) + tiempo real (Socket.IO) sobre el mismo puerto.
  *
- * Cada evento sigue los mismos pasos:
+ * Cada evento de Socket.IO sigue los mismos pasos:
  *   1. Validar los datos con Zod (no confiamos en el cliente).
- *   2. Pedirle al GestorMesas que haga el cambio (la lógica de verdad).
+ *   2. Pedirle al GestorMesas (partida) o al Banco (monedas) que haga el cambio.
  *   3. Responder al que preguntó (ok / error) y avisar a los demás jugadores.
  *
  * Además, cada mesa tiene UN reloj que decide qué pasa si nadie hace nada:
@@ -17,12 +17,19 @@ import type { AddressInfo } from 'node:net';
 import { Server, type Socket } from 'socket.io';
 import { ZodError } from 'zod';
 import { JugadaInvalida, type Aleatorio } from '@domino/juego';
+import type { BaseDatos } from './bd/conexion.js';
+import type { Firmador } from './cuentas/tokens.js';
+import { buscarUsuario } from './cuentas/usuarios.js';
+import { ErrorParaUsuario } from './errores.js';
 import { esquemaAccion, esquemaConexion, esquemaCrearMesa, esquemaUnirse, mensajeDeError } from './esquemas.js';
+import { crearApiHttp } from './http.js';
 import { ErrorMesa, GestorMesas } from './mesas.js';
-import { Sesiones } from './sesiones.js';
+import { Banco } from './monedas/banco.js';
 import type { DatosSocket, EventosCliente, EventosServidor, Respuesta } from './protocolo.js';
 
 export interface OpcionesServidor {
+  bd: BaseDatos;
+  firmador: Firmador;
   /** 0 = el sistema elige un puerto libre (útil en tests). */
   puerto?: number;
   /** Pausa entre una mano y la siguiente, para que se vean las fichas destapadas. */
@@ -37,47 +44,52 @@ export interface OpcionesServidor {
 export interface ServidorEnMarcha {
   puerto: number;
   gestor: GestorMesas;
+  banco: Banco;
   cerrar: () => Promise<void>;
 }
 
 type SocketJuego = Socket<EventosCliente, EventosServidor, Record<string, never>, DatosSocket>;
 
 /** Sala privada de un jugador: todas sus conexiones (si tiene la app abierta dos veces) están aquí. */
-const salaJugador = (jugadorId: string) => `jugador:${jugadorId}`;
+const salaJugador = (usuarioId: number | string) => `jugador:${usuarioId}`;
 
-export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<ServidorEnMarcha> {
-  const {
-    puerto = 3000,
-    msEntreManos = 4000,
-    msPorTurno = 20_000,
-    msBotDesconectado = 1500,
-    aleatorio,
-  } = opciones;
+export async function iniciarServidor(opciones: OpcionesServidor): Promise<ServidorEnMarcha> {
+  const { bd, firmador, puerto = 3000, msEntreManos = 4000, msPorTurno = 20_000, msBotDesconectado = 1500, aleatorio } = opciones;
 
   const gestor = new GestorMesas(aleatorio);
-  const sesiones = new Sesiones();
+  const banco = new Banco(bd);
   const relojes = new Map<string, NodeJS.Timeout>();
   /** Cuántas conexiones abiertas tiene cada jugador. Solo se "desconecta" al llegar a 0. */
-  const conexiones = new Map<string, number>();
+  const conexiones = new Map<number, number>();
 
-  const http = createServer();
+  const avisarMonedas = (usuarioId: number, monedas: number) => io.to(salaJugador(usuarioId)).emit('cuenta:monedas', monedas);
+
+  const app = crearApiHttp({
+    bd,
+    banco,
+    firmador,
+    avisarMonedas,
+    estaEnMesa: (usuarioId) => gestor.mesaDe(String(usuarioId)) !== null,
+  });
+  const http = createServer(app);
   const io = new Server<EventosCliente, EventosServidor, Record<string, never>, DatosSocket>(http, {
     // La app móvil no necesita CORS; esto es para probar desde el navegador en desarrollo.
     cors: { origin: '*' },
   });
 
   // --- Middleware: se ejecuta UNA vez al conectar, antes de cualquier evento ---
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const r = esquemaConexion.safeParse(socket.handshake.auth);
     if (!r.success) return next(new Error(mensajeDeError(r.error)));
-    // Con el token recuperamos la sesión anterior; sin token (o uno desconocido), sesión nueva.
-    const { sesion, reconectado } = sesiones.abrir(r.data.nombre, r.data.token);
-    socket.data = { jugadorId: sesion.jugadorId, nombre: sesion.nombre, token: sesion.token, reconectado };
+    const usuarioId = await firmador.verificar(r.data.token);
+    const usuario = usuarioId ? await buscarUsuario(bd, usuarioId) : null;
+    if (!usuario) return next(new Error('Tu sesión venció. Inicia sesión otra vez.'));
+    socket.data = { usuarioId: usuario.id, nombre: usuario.nombre };
     next();
   });
 
   // -------------------------------------------------------------------------
-  // Avisos y reloj
+  // Avisos, cobros y reloj
   // -------------------------------------------------------------------------
 
   /** Manda a cada jugador conectado SU estado (cada uno ve cosas distintas). */
@@ -91,10 +103,45 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
     }
   }
 
-  /** Llamar después de CUALQUIER cambio en una mesa: reprograma su reloj y avisa a todos. */
+  /** Llamar después de CUALQUIER cambio en una mesa: paga si terminó, reprograma su reloj y avisa a todos. */
   function huboCambio(codigo: string): void {
+    pagarSiTermino(codigo);
     programarReloj(codigo);
     avisarMesa(codigo);
+  }
+
+  /** La mesa se llenó: cobrar las entradas (todas o ninguna) y repartir las fichas. */
+  async function empezarPartida(codigo: string): Promise<void> {
+    const mesa = gestor.buscar(codigo);
+    if (!mesa) return;
+    const jugadores = gestor.jugadoresSentados(mesa).map((j) => ({ ...j, usuarioId: Number(j.id) }));
+    try {
+      const { partidaId, saldos } = await banco.cobrarEntradas(codigo, mesa.config.modo, mesa.apuesta, jugadores);
+      gestor.empezar(codigo, partidaId);
+      for (const s of saldos) avisarMonedas(s.usuarioId, s.monedas);
+    } catch (e) {
+      gestor.cancelarInicio(codigo);
+      throw e;
+    }
+  }
+
+  function pagarSiTermino(codigo: string): void {
+    const mesa = gestor.buscar(codigo);
+    // marcarPagada devuelve true una sola vez: imposible pagar dos veces.
+    if (!mesa?.partida || mesa.partida.ganador === null || !gestor.marcarPagada(codigo)) return;
+    if (mesa.partidaId === null) return;
+    banco
+      .pagarPremio(mesa.partidaId, mesa.partida.ganador)
+      .then((saldos) => {
+        for (const s of saldos) avisarMonedas(s.usuarioId, s.monedas);
+      })
+      .catch((e: unknown) => console.error(`No se pudo pagar el premio de la mesa ${codigo}:`, e));
+  }
+
+  async function exigirSaldo(usuarioId: number, apuesta: number): Promise<void> {
+    if (apuesta > 0 && (await banco.saldo(usuarioId)) < apuesta) {
+      throw new ErrorParaUsuario(`Necesitas ${apuesta} monedas para entrar a esta mesa.`, 409);
+    }
   }
 
   function programarReloj(codigo: string): void {
@@ -141,26 +188,19 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
   // Conexiones
   // -------------------------------------------------------------------------
 
-  io.on('connection', (socket: SocketJuego) => {
-    const { jugadorId, nombre, token, reconectado } = socket.data;
-    void socket.join(salaJugador(jugadorId));
-    conexiones.set(jugadorId, (conexiones.get(jugadorId) ?? 0) + 1);
-
-    socket.emit('sesion:iniciada', { jugadorId, nombre, token, reconectado });
-
-    // ¿Volvió alguien que estaba en una partida? Le devolvemos su asiento.
-    const mesa = gestor.reconectar(jugadorId);
-    if (mesa) {
-      void socket.join(mesa.codigo);
-      huboCambio(mesa.codigo);
-    }
+  io.on('connection', async (socket: SocketJuego) => {
+    const { usuarioId, nombre } = socket.data;
+    const jugadorId = String(usuarioId); // el GestorMesas usa ids de texto
+    void socket.join(salaJugador(usuarioId));
+    conexiones.set(usuarioId, (conexiones.get(usuarioId) ?? 0) + 1);
 
     const jugador = () => ({ id: jugadorId, nombre });
 
     socket.on('mesa:crear', (datos, responder) =>
-      manejar(responder, () => {
-        const { modo, ...opcionesConfig } = esquemaCrearMesa.parse(datos);
-        const r = gestor.crearMesa(jugador(), modo, opcionesConfig);
+      manejar(responder, async () => {
+        const { modo, apuesta = 0, ...opcionesConfig } = esquemaCrearMesa.parse(datos);
+        await exigirSaldo(usuarioId, apuesta);
+        const r = gestor.crearMesa(jugador(), modo, opcionesConfig, apuesta);
         void socket.join(r.codigo);
         huboCambio(r.codigo);
         return r;
@@ -168,29 +208,42 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
     );
 
     socket.on('mesa:unirse', (datos, responder) =>
-      manejar(responder, () => {
+      manejar(responder, async () => {
         const { codigo } = esquemaUnirse.parse(datos);
+        const mesa = gestor.buscar(codigo);
+        if (mesa) await exigirSaldo(usuarioId, mesa.apuesta);
         const r = gestor.unirse(jugador(), codigo);
         void socket.join(codigo);
+        if (r.llena) {
+          try {
+            await empezarPartida(codigo);
+          } catch (e) {
+            // No se pudo cobrar (raro: revisamos el saldo al entrar). El que acaba de entrar sale.
+            gestor.salir(jugadorId);
+            void socket.leave(codigo);
+            huboCambio(codigo);
+            throw e;
+          }
+        }
         huboCambio(codigo);
         return { codigo, asiento: r.asiento };
       }),
     );
 
     socket.on('mesa:salir', (responder) =>
-      manejar(responder, () => {
+      manejar(responder, async () => {
         const codigo = gestor.mesaDe(jugadorId)?.codigo;
         if (!codigo) throw new ErrorMesa('No estás en ninguna mesa.');
         gestor.salir(jugadorId);
         // Sacamos de la sala TODAS sus conexiones, no solo esta.
-        io.in(salaJugador(jugadorId)).socketsLeave(codigo);
+        io.in(salaJugador(usuarioId)).socketsLeave(codigo);
         huboCambio(codigo);
         return {};
       }),
     );
 
     socket.on('juego:accion', (datos, responder) =>
-      manejar(responder, () => {
+      manejar(responder, async () => {
         const accion = esquemaAccion.parse(datos);
         const { mesa } = gestor.accion(jugadorId, accion);
         huboCambio(mesa.codigo);
@@ -199,16 +252,29 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
     );
 
     socket.on('disconnect', () => {
-      const quedan = (conexiones.get(jugadorId) ?? 1) - 1;
+      const quedan = (conexiones.get(usuarioId) ?? 1) - 1;
       if (quedan > 0) {
-        conexiones.set(jugadorId, quedan);
+        conexiones.set(usuarioId, quedan);
         return; // todavía tiene otra conexión abierta
       }
-      conexiones.delete(jugadorId);
+      conexiones.delete(usuarioId);
       const codigo = gestor.mesaDe(jugadorId)?.codigo;
       if (!codigo) return;
       gestor.desconectar(jugadorId);
       huboCambio(codigo);
+    });
+
+    // ¿Volvió alguien que estaba en una partida? Le devolvemos su asiento.
+    const mesa = gestor.reconectar(jugadorId);
+    if (mesa) {
+      void socket.join(mesa.codigo);
+      huboCambio(mesa.codigo);
+    }
+    socket.emit('sesion:iniciada', {
+      jugadorId,
+      nombre,
+      monedas: await banco.saldo(usuarioId),
+      reconectado: mesa !== null,
     });
   });
 
@@ -218,6 +284,7 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
   return {
     puerto: puertoReal,
     gestor,
+    banco,
     cerrar: async () => {
       for (const t of relojes.values()) clearTimeout(t);
       relojes.clear();
@@ -228,17 +295,17 @@ export async function iniciarServidor(opciones: OpcionesServidor = {}): Promise<
 
 /**
  * Ejecuta el manejador y responde siempre con { ok: true, ... } o { ok: false, error }.
- * - Errores esperados (datos malos, jugada ilegal, mesa llena): se le explican al jugador.
+ * - Errores esperados (datos malos, jugada ilegal, mesa llena, sin monedas): se le explican al jugador.
  * - Errores inesperados (bugs): se registran y el jugador ve un mensaje genérico.
  */
-function manejar<T extends object>(responder: unknown, fn: () => T): void {
+async function manejar<T extends object>(responder: unknown, fn: () => Promise<T>): Promise<void> {
   // Un cliente malicioso podría no mandar la función de respuesta.
   const responderSeguro = typeof responder === 'function' ? (responder as (r: Respuesta<T>) => void) : () => {};
   try {
-    responderSeguro({ ok: true, ...fn() });
+    responderSeguro({ ok: true, ...(await fn()) });
   } catch (e) {
     if (e instanceof ZodError) return responderSeguro({ ok: false, error: mensajeDeError(e) });
-    if (e instanceof JugadaInvalida || e instanceof ErrorMesa) return responderSeguro({ ok: false, error: e.message });
+    if (e instanceof JugadaInvalida || e instanceof ErrorParaUsuario) return responderSeguro({ ok: false, error: e.message });
     console.error('Error inesperado:', e);
     responderSeguro({ ok: false, error: 'Error interno del servidor.' });
   }

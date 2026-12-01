@@ -71,16 +71,16 @@ tsconfig.base.json                  Config de TypeScript compartida
 ### Progreso del paso 2 (servidor)
 - [x] Protocolo tipado (`apps/servidor/src/protocolo.ts`), validación con Zod (`esquemas.ts`), `GestorMesas` en memoria (`mesas.ts`), capa Socket.IO (`servidor.ts`).
 - [x] Mesas privadas con código de 6 caracteres; la partida empieza al llenarse; cada jugador recibe solo su vista; siguiente mano tras una pausa.
-- [x] Reconexión con token de sesión (`sesiones.ts`): el servidor da un token en `sesion:iniciada`; la app lo manda en `auth` al reconectar y recupera su asiento. Desconectarse ≠ salir: antes de empezar libera el asiento; jugando lo guarda.
+- [x] Reconexión: la identidad es el usuario del JWT; al reconectar recupera su asiento. Desconectarse ≠ salir: antes de empezar libera el asiento; jugando lo guarda.
 - [x] Reloj por mesa en `servidor.ts` (`huboCambio` → `programarReloj`): 20 s por turno (`turnoVence` en el estado), 1.5 s si está desconectado, 4 s entre manos. Si todos se van a mitad de partida, los bots la terminan y la mesa se borra.
 - [x] Bot en `@domino/juego` (`bot.ts`, `elegirAccion(vista)`): decide solo con la vista del jugador (no hace trampa). Sirve también para el modo contra la IA.
 - **Cliente (lección aprendida):** el servidor puede mandar varios estados seguidos con "es mi turno". La app debe enviar UNA acción a la vez y actuar con el estado de `version` más alta (ver `jugarSolo` en `apps/servidor/src/pruebas/clientes.ts`).
-- [ ] Cuentas de usuario + PostgreSQL (monedas, entradas, bote, comisión 10%).
+- [x] Cuentas + PostgreSQL + monedas (ver sección "Cuentas y monedas").
 - [ ] Matchmaking (ranked, amistosas, mesas por ciudad).
 
 ### Progreso del paso 3 (app) – `apps/app/src/`
-- [x] `conexion/ConexionProvider.tsx`: un socket para toda la app (Context + `useConexion()`), nombre y token en AsyncStorage, solo acepta estados con `version` más nueva, una jugada a la vez, corrige la diferencia de reloj con `horaServidor`.
-- [x] Pantallas (Expo Router, `src/app/`): `index.tsx` (nombre → crear mesa / unirse con código) y `mesa.tsx` (sala de espera con código, partida, confirmación para abandonar).
+- [x] `conexion/ConexionProvider.tsx`: sesión (JWT en AsyncStorage, `/api/yo` al abrir) y un socket para toda la app (Context + `useConexion()`); `conexion/api.ts` para la API HTTP; solo acepta estados con `version` más nueva, una jugada a la vez, corrige la diferencia de reloj con `horaServidor`.
+- [x] Pantallas (Expo Router, `src/app/`): `index.tsx` (entrar / crear cuenta → lobby con monedas, bonos, crear mesa con apuesta / unirse con código) y `mesa.tsx` (sala de espera con código, partida, confirmación para abandonar).
 - [x] Componentes: `Ficha` (puntos con Views), `Tablero`, `ResultadoMano`, `Boton`, `Segmentado`. Colores y fuentes en `tema.ts`.
 - [ ] Frases rápidas, sonidos y animaciones de fichas.
 - [ ] Pantallas de Ranking y perfil (diseño en `disenos/`).
@@ -88,8 +88,18 @@ tsconfig.base.json                  Config de TypeScript compartida
 - URL del servidor (`conexion/url.ts`): `EXPO_PUBLIC_SERVIDOR_URL` o, en desarrollo, la IP de la PC que corre Expo (puerto 3000).
 - Expo: AGENTS.md de `apps/app` pide consultar la documentación de la versión del SDK. El servicio de versiones de Expo está bloqueado en la sesión en la nube; las versiones compatibles salen de `expo/bundledNativeModules.json`.
 
+### Cuentas y monedas – `apps/servidor/src/`
+- `bd/conexion.ts`: interfaz `BaseDatos` (consultar / transaccion / ejecutarScript). Con `DATABASE_URL` → `pg`; sin ella → PGlite (`.datos-dev/` en desarrollo, memoria en tests). `bd/migraciones.ts`: migraciones en orden, nunca editar una ya aplicada (agregar una nueva).
+- Tablas: `usuarios` (CHECK monedas >= 0, nombre único sin mayúsculas), `partidas`, `partida_jugadores`, `movimientos` (libro contable; la suma = saldo).
+- `cuentas/`: scrypt (`contrasenas.ts`), JWT HS256 con jose, 30 días (`tokens.ts`; `JWT_SECRETO` obligatorio en producción, en dev se guarda en `.datos-dev/secreto-jwt.txt`), SQL de usuarios (`usuarios.ts`).
+- `monedas/banco.ts`: `cobrarEntradas` (una transacción para todos), `pagarPremio` (candado `estado = 'jugando'`, no paga doble), `reembolsarPartidasColgadas` (al arrancar), `cobrarBonoDiario`, `cobrarRescate`. Reglas en `monedas/reglas.ts`: regalo 1000, bono diario 100 (día de RD), rescate 300 si < 100 (cada 24 h), comisión 10 %, apuesta máx. 10 000.
+- `http.ts` (Express 5): `POST /api/registro`, `POST /api/login`, `GET /api/yo`, `POST /api/bonos/diario`, `POST /api/bonos/rescate`, `GET /api/movimientos`, `GET /salud`. Errores: `{ error }` con 400/401/404/409/500. `ErrorParaUsuario` (errores.ts) = mensaje que se muestra tal cual.
+- Flujo de una mesa con apuesta: al unirse se revisa el saldo → al llenarse `unirse` devuelve `llena` y la mesa queda `empezando` → `banco.cobrarEntradas` → `gestor.empezar(codigo, partidaId)`. Al terminar, `huboCambio` → `pagarSiTermino` (una sola vez con `marcarPagada`) → `cuenta:monedas` a los ganadores.
+- Tests: `pruebas/bd.ts` (PGlite o `BD_PRUEBAS_URL` con un esquema nuevo por test), `pruebas/clientes.ts` (`servidorDePrueba`, `api`, `crearClientes` que registra cuentas). Postgres 16 está instalado en la sesión en la nube: `pg_ctlcluster 16 main start`.
+- **Pendiente:** límite de intentos de login (rate limiting), recuperar contraseña, comprar monedas (Google Play Billing, validación en el servidor), niveles/XP (Punta Cana pide nivel 20), mesas por ciudad y ranked.
+
 ### Protocolo Socket.IO (resumen)
-- Conexión: `io(url, { auth: (cb) => cb({ nombre, token }) })`. El servidor responde con `sesion:iniciada` ({ jugadorId, token, nombre, reconectado }).
+- Conexión: `io(url, { auth: { token } })` con el JWT de la API. El servidor responde con `sesion:iniciada` ({ jugadorId, nombre, monedas, reconectado }) y avisa cambios de saldo con `cuenta:monedas`.
 - App → servidor (con respuesta `{ ok: true, ... } | { ok: false, error }`): `mesa:crear`, `mesa:unirse`, `mesa:salir`, `juego:accion`.
 - Servidor → app: `mesa:actualizada` (InfoMesa), `partida:estado` (EstadoParaJugador, con `version`).
 

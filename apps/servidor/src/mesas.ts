@@ -26,15 +26,16 @@ import {
   type OpcionesConfig,
   type ModoJuego,
 } from '@domino/juego';
+import { ErrorParaUsuario } from './errores.js';
 import type { EstadoMesa, EstadoParaJugador, InfoMesa } from './protocolo.js';
 
 /** Errores "normales" (mesa llena, código malo...). Se muestran al jugador tal cual. */
-export class ErrorMesa extends Error {
+export class ErrorMesa extends ErrorParaUsuario {
   override name = 'ErrorMesa';
 }
 
 export interface Jugador {
-  /** Por ahora es el id de la conexión. Con cuentas de usuario será el id de la base de datos. */
+  /** El id del usuario en la base de datos (como texto). */
   readonly id: string;
   readonly nombre: string;
 }
@@ -47,7 +48,18 @@ interface Mesa {
   readonly codigo: string;
   readonly config: ConfigPartida;
   readonly asientos: (Sentado | null)[];
+  /** Monedas que paga cada jugador al empezar. */
+  readonly apuesta: number;
   partida: EstadoPartida | null;
+  /**
+   * true desde que la mesa se llena hasta que se cobran las entradas (es una operación
+   * en la base de datos y tarda un poco). Mientras tanto nadie puede entrar ni liberar su asiento.
+   */
+  empezando: boolean;
+  /** Id de la partida en la base de datos (para pagar el premio al final). */
+  partidaId: number | null;
+  /** Para no pagar el premio dos veces. */
+  pagada: boolean;
   version: number;
   /** Cuándo se acaba el turno actual (lo pone el reloj del servidor). */
   turnoVence: number | null;
@@ -63,7 +75,7 @@ export class GestorMesas {
 
   constructor(private readonly aleatorio: Aleatorio = aleatorioSeguro) {}
 
-  crearMesa(jugador: Jugador, modo: ModoJuego, opciones: OpcionesConfig): { codigo: string; asiento: number } {
+  crearMesa(jugador: Jugador, modo: ModoJuego, opciones: OpcionesConfig, apuesta = 0): { codigo: string; asiento: number } {
     this.exigirQueNoEsteEnMesa(jugador.id);
     let config: ConfigPartida;
     try {
@@ -76,17 +88,31 @@ export class GestorMesas {
     const asientos: (Sentado | null)[] = Array.from({ length: REGLAS_MODO[modo].jugadores }, () => null);
     asientos[0] = { ...jugador, conectado: true };
 
-    this.mesas.set(codigo, { codigo, config, asientos, partida: null, version: 0, turnoVence: null });
+    this.mesas.set(codigo, {
+      codigo,
+      config,
+      asientos,
+      apuesta,
+      partida: null,
+      empezando: false,
+      partidaId: null,
+      pagada: false,
+      version: 0,
+      turnoVence: null,
+    });
     this.mesaDeJugador.set(jugador.id, codigo);
     return { codigo, asiento: 0 };
   }
 
-  /** Se sienta en el primer asiento libre. Si la mesa se llena, empieza la partida. */
-  unirse(jugador: Jugador, codigo: string): { asiento: number; empezo: boolean } {
+  /**
+   * Se sienta en el primer asiento libre. Si con él la mesa se llena, devuelve
+   * `llena: true`: entonces hay que cobrar las entradas y llamar a `empezar`.
+   */
+  unirse(jugador: Jugador, codigo: string): { asiento: number; llena: boolean } {
     this.exigirQueNoEsteEnMesa(jugador.id);
     const mesa = this.mesas.get(codigo);
     if (!mesa) throw new ErrorMesa('No existe una mesa con ese código.');
-    if (mesa.partida) throw new ErrorMesa('Esa partida ya empezó.');
+    if (mesa.partida || mesa.empezando) throw new ErrorMesa('Esa partida ya empezó.');
 
     const asiento = mesa.asientos.indexOf(null);
     if (asiento === -1) throw new ErrorMesa('La mesa está llena.');
@@ -94,10 +120,41 @@ export class GestorMesas {
     mesa.asientos[asiento] = { ...jugador, conectado: true };
     this.mesaDeJugador.set(jugador.id, codigo);
 
-    const empezo = !mesa.asientos.includes(null);
-    if (empezo) mesa.partida = iniciarPartida(mesa.config, this.aleatorio);
+    const llena = !mesa.asientos.includes(null);
+    if (llena) mesa.empezando = true;
     mesa.version++;
-    return { asiento, empezo };
+    return { asiento, llena };
+  }
+
+  /** Las entradas ya se cobraron: se reparten las fichas. */
+  empezar(codigo: string, partidaId: number | null = null): void {
+    const mesa = this.mesas.get(codigo);
+    if (!mesa || !mesa.empezando) throw new Error(`La mesa ${codigo} no estaba lista para empezar.`);
+    mesa.partida = iniciarPartida(mesa.config, this.aleatorio);
+    mesa.partidaId = partidaId;
+    mesa.empezando = false;
+    mesa.version++;
+  }
+
+  /** No se pudo cobrar: la mesa vuelve a esperar jugadores. */
+  cancelarInicio(codigo: string): void {
+    const mesa = this.mesas.get(codigo);
+    if (mesa) mesa.empezando = false;
+  }
+
+  /** Para cobrar las entradas: quién está sentado, en qué asiento y equipo. */
+  jugadoresSentados(mesa: Mesa): { id: string; nombre: string; asiento: number; equipo: number }[] {
+    return mesa.asientos.flatMap((s, asiento) =>
+      s ? [{ id: s.id, nombre: s.nombre, asiento, equipo: equipoDe(mesa.config.modo, asiento) }] : [],
+    );
+  }
+
+  /** Devuelve true SOLO la primera vez que se llama para una partida terminada. */
+  marcarPagada(codigo: string): boolean {
+    const mesa = this.mesas.get(codigo);
+    if (!mesa?.partida || mesa.partida.ganador === null || mesa.pagada) return false;
+    mesa.pagada = true;
+    return true;
   }
 
   /**
@@ -112,7 +169,7 @@ export class GestorMesas {
     this.mesaDeJugador.delete(jugadorId);
 
     const asiento = this.asientoDe(mesa, jugadorId);
-    if (!mesa.partida) {
+    if (!mesa.partida && !mesa.empezando) {
       mesa.asientos[asiento] = null;
     } else {
       mesa.asientos[asiento]!.conectado = false;
@@ -129,7 +186,7 @@ export class GestorMesas {
   desconectar(jugadorId: string): Mesa | null {
     const mesa = this.mesaDe(jugadorId);
     if (!mesa) return null;
-    if (!mesa.partida) return this.salir(jugadorId);
+    if (!mesa.partida && !mesa.empezando) return this.salir(jugadorId);
 
     mesa.asientos[this.asientoDe(mesa, jugadorId)]!.conectado = false;
     mesa.version++;
@@ -152,7 +209,7 @@ export class GestorMesas {
    */
   borrarSiNoQuedaNadie(mesa: Mesa): boolean {
     const nadie = mesa.asientos.every((s) => !s?.conectado);
-    const enCurso = mesa.partida !== null && mesa.partida.ganador === null;
+    const enCurso = mesa.empezando || (mesa.partida !== null && mesa.partida.ganador === null);
     if (nadie && !enCurso) {
       this.borrarMesa(mesa);
       return true;
@@ -233,6 +290,7 @@ export class GestorMesas {
     return {
       codigo: mesa.codigo,
       config: mesa.config,
+      apuesta: mesa.apuesta,
       asientos: mesa.asientos.map((s, asiento) =>
         s ? { nombre: s.nombre, asiento, conectado: s.conectado } : null,
       ),

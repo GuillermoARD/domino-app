@@ -1,20 +1,68 @@
 /**
- * Ayudas para los tests de integración: clientes Socket.IO reales contra un servidor de verdad.
+ * Ayudas para los tests de integración: un servidor de verdad (con PGlite) y
+ * clientes Socket.IO reales que crean su cuenta por la API, igual que la app.
  * (Esta carpeta no se compila para producción.)
  */
 import { io as conectarCliente, type Socket } from 'socket.io-client';
 import type { Accion } from '@domino/juego';
-import type { EstadoParaJugador, EventosCliente, EventosServidor, InfoSesion } from '../protocolo.js';
+import type { BaseDatos } from '../bd/conexion.js';
+import { crearFirmador } from '../cuentas/tokens.js';
+import type { EstadoParaJugador, EventosCliente, EventosServidor, InfoSesion, RespuestaAuth } from '../protocolo.js';
+import { iniciarServidor, type OpcionesServidor, type ServidorEnMarcha } from '../servidor.js';
+import { crearBdPrueba } from './bd.js';
 
 export type Cliente = Socket<EventosServidor, EventosCliente>;
+export type ClienteConectado = Cliente & { sesion: InfoSesion; token: string };
 
-export function crearClientes(puerto: () => number) {
+/** Arranca un servidor de prueba con su propia base de datos vacía. */
+export async function servidorDePrueba(
+  opciones: Partial<Omit<OpcionesServidor, 'bd' | 'firmador'>> = {},
+): Promise<ServidorEnMarcha & { bd: BaseDatos; url: string }> {
+  const bd = await crearBdPrueba();
+  const s = await iniciarServidor({ bd, firmador: crearFirmador('secreto-de-pruebas-'.repeat(3)), puerto: 0, ...opciones });
+  return {
+    ...s,
+    bd,
+    url: `http://localhost:${s.puerto}`,
+    cerrar: async () => {
+      await s.cerrar();
+      await bd.cerrar();
+    },
+  };
+}
+
+/** Llama a la API HTTP. Devuelve el código de estado y el JSON. */
+export async function api<T = unknown>(
+  url: string,
+  ruta: string,
+  { metodo = 'GET', cuerpo, token }: { metodo?: string; cuerpo?: unknown; token?: string } = {},
+): Promise<{ estado: number; datos: T }> {
+  const r = await fetch(url + ruta, {
+    method: metodo,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(cuerpo === undefined ? {} : { body: JSON.stringify(cuerpo) }),
+  });
+  return { estado: r.status, datos: (await r.json()) as T };
+}
+
+export function crearClientes(url: () => string) {
   const abiertos: Cliente[] = [];
+  let contador = 0;
+
+  /** Crea una cuenta nueva. Al nombre se le agrega un número para que nunca se repita. */
+  async function crearCuenta(nombre: string): Promise<RespuestaAuth> {
+    const r = await api<RespuestaAuth>(url(), '/api/registro', {
+      metodo: 'POST',
+      cuerpo: { nombre: `${nombre}${++contador}`, contrasena: 'contrasena-de-prueba' },
+    });
+    if (r.estado !== 201) throw new Error(`No se pudo crear la cuenta: ${JSON.stringify(r.datos)}`);
+    return r.datos;
+  }
 
   /** Crea un cliente sin esperar a que conecte (para probar errores de conexión). */
-  function nuevoCliente(nombre: string, token?: string): Cliente {
-    const c: Cliente = conectarCliente(`http://localhost:${puerto()}`, {
-      auth: token ? { nombre, token } : { nombre },
+  function nuevoCliente(token: string | undefined): Cliente {
+    const c: Cliente = conectarCliente(url(), {
+      auth: token ? { token } : {},
       transports: ['websocket'],
       forceNew: true,
       reconnection: false, // en los tests controlamos nosotros cuándo se reconecta
@@ -23,21 +71,27 @@ export function crearClientes(puerto: () => number) {
     return c;
   }
 
-  /** Conecta y espera la sesión que manda el servidor. */
-  async function conectar(nombre: string, token?: string): Promise<Cliente & { sesion: InfoSesion }> {
-    const c = nuevoCliente(nombre, token);
+  /** Conecta con un token y espera la sesión que manda el servidor. */
+  async function conectarConToken(token: string): Promise<ClienteConectado> {
+    const c = nuevoCliente(token);
     const sesion = await new Promise<InfoSesion>((ok, fallo) => {
       c.once('sesion:iniciada', ok);
       c.once('connect_error', fallo);
     });
-    return Object.assign(c, { sesion });
+    return Object.assign(c, { sesion, token });
+  }
+
+  /** Crea una cuenta y se conecta con ella. */
+  async function conectar(nombre: string): Promise<ClienteConectado> {
+    const { token } = await crearCuenta(nombre);
+    return conectarConToken(token);
   }
 
   function cerrarTodos(): void {
     for (const c of abiertos.splice(0)) c.disconnect();
   }
 
-  return { nuevoCliente, conectar, cerrarTodos };
+  return { crearCuenta, nuevoCliente, conectarConToken, conectar, cerrarTodos };
 }
 
 /** Espera el próximo `partida:estado` que cumpla la condición. */
@@ -79,11 +133,13 @@ export function jugarSolo(c: Cliente, errores: string[]): void {
     if (esperando || !e || !e.vista.esMiTurno || e.version <= versionJugada) return;
     esperando = true;
     versionJugada = e.version;
-    void c.emitWithAck('juego:accion', accionSimple(e)).then((r) => {
-      if (!r.ok) errores.push(r.error);
-      esperando = false;
-      intentar(); // por si llegó un estado nuevo mientras esperábamos (ej. después de robar)
-    });
+    c.emitWithAck('juego:accion', accionSimple(e))
+      .then((r) => {
+        if (!r.ok) errores.push(r.error);
+        esperando = false;
+        intentar(); // por si llegó un estado nuevo mientras esperábamos (ej. después de robar)
+      })
+      .catch(() => {}); // el test ya terminó y desconectó al cliente: no importa
   };
 
   c.on('partida:estado', (e) => {

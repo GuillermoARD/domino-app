@@ -3,15 +3,13 @@
  * Usamos tiempos muy cortos para que los tests vayan rápido.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { iniciarServidor, type ServidorEnMarcha } from './servidor.js';
-import { armarMesa, jugarSolo, crearClientes, esperarEstado } from './pruebas/clientes.js';
+import { armarMesa, jugarSolo, crearClientes, esperarEstado, servidorDePrueba } from './pruebas/clientes.js';
 
-let servidor: ServidorEnMarcha;
-const { conectar, cerrarTodos } = crearClientes(() => servidor.puerto);
+let servidor: Awaited<ReturnType<typeof servidorDePrueba>>;
+const { conectar, conectarConToken, cerrarTodos } = crearClientes(() => servidor.url);
 
 beforeAll(async () => {
-  servidor = await iniciarServidor({
-    puerto: 0,
+  servidor = await servidorDePrueba({
     msEntreManos: 0,
     msPorTurno: 300, // en producción son 20 s
     msBotDesconectado: 10,
@@ -32,10 +30,10 @@ describe('reconexión', () => {
     const avisoBeto = esperarEstado(beto, (e) => e.mesa.asientos[0]?.conectado === false);
     ana.disconnect();
     // ...y Beto ve que Ana está desconectada.
-    expect((await avisoBeto).mesa.asientos[0]).toMatchObject({ nombre: 'Ana', conectado: false });
+    expect((await avisoBeto).mesa.asientos[0]).toMatchObject({ nombre: ana.sesion.nombre, conectado: false });
 
     // Ana vuelve con el mismo token (una conexión NUEVA, con otro socket.id).
-    const ana2 = await conectar('Ana', ana.sesion.token);
+    const ana2 = await conectarConToken(ana.token);
     expect(ana2.sesion).toMatchObject({ reconectado: true, jugadorId: ana.sesion.jugadorId });
 
     const despues = await esperarEstado(ana2);
@@ -56,7 +54,7 @@ describe('reconexión', () => {
 
     const aviso = new Promise((ok) => ana.once('mesa:actualizada', ok));
     beto.disconnect();
-    expect(await aviso).toMatchObject({ asientos: [{ nombre: 'Ana' }, null, null] });
+    expect(await aviso).toMatchObject({ asientos: [{ nombre: ana.sesion.nombre }, null, null] });
   });
 });
 
@@ -87,7 +85,7 @@ describe('reloj de turno y bot', () => {
 
     const r = await final;
     expect(errores).toEqual([]);
-    expect(r.mesa.asientos[2]).toMatchObject({ nombre: 'Carla', conectado: false });
+    expect(r.mesa.asientos[2]).toMatchObject({ nombre: carla!.sesion.nombre, conectado: false });
     expect(r.mesa.estado).toBe('terminada');
   }, 20_000);
 

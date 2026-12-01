@@ -4,12 +4,15 @@
  */
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { EstadoParaJugador } from '@domino/servidor/protocolo';
+import { useConexion } from '../conexion/ConexionProvider';
 import { nombreEquipo, nombreJugador } from '../juego-ui';
 import { colores, fuentes } from '../tema';
 import { Boton } from './Boton';
 import { Ficha } from './Ficha';
+import { Monedas } from './Monedas';
 
 export function ResultadoMano({ estado, onSalir }: { estado: EstadoParaJugador; onSalir: () => void }) {
+  const { usuario } = useConexion();
   const { vista, ultimoConteo: conteo, ganador } = estado;
   if (!vista.resultado || !conteo) return null;
 
@@ -25,8 +28,15 @@ export function ResultadoMano({ estado, onSalir }: { estado: EstadoParaJugador; 
 
   const filas: [string, number][] = [['Puntos que quedaron en las manos', conteo.puntosFichas]];
   if (conteo.bonoCapicua) filas.push(['¡Capicúa!', conteo.bonoCapicua]);
+  // Agrupamos los pases por jugador: "Pases tuyos ×2" en vez de dos filas iguales.
+  const pases = new Map<number, { veces: number; puntos: number }>();
   for (const b of conteo.bonosPase) {
-    filas.push([b.jugador === vista.yo ? 'Pase tuyo (nadie fue)' : `Pase de ${nombreJugador(estado, b.jugador)} (nadie fue)`, b.puntos]);
+    const p = pases.get(b.jugador) ?? { veces: 0, puntos: 0 };
+    pases.set(b.jugador, { veces: p.veces + 1, puntos: p.puntos + b.puntos });
+  }
+  for (const [jugador, { veces, puntos }] of pases) {
+    const quienPasa = jugador === vista.yo ? (veces > 1 ? 'Pases tuyos' : 'Pase tuyo') : `${veces > 1 ? 'Pases' : 'Pase'} de ${nombreJugador(estado, jugador)}`;
+    filas.push([`${quienPasa}${veces > 1 ? ` ×${veces}` : ''} (nadie fue)`, puntos]);
   }
 
   return (
@@ -69,6 +79,15 @@ export function ResultadoMano({ estado, onSalir }: { estado: EstadoParaJugador; 
             ),
           )}
 
+          {terminoPartida && estado.mesa.apuesta > 0 && usuario && (
+            <View style={estilos.saldo}>
+              <Text style={estilos.sub}>
+                Bote de {estado.mesa.apuesta * estado.mesa.asientos.length} (la casa se queda el 10 %). Tu saldo:
+              </Text>
+              <Monedas cantidad={usuario.monedas} grande />
+            </View>
+          )}
+
           {terminoPartida ? (
             <Boton texto="Volver al inicio" onPress={onSalir} />
           ) : (
@@ -101,5 +120,6 @@ const estilos = StyleSheet.create({
   total: { flex: 1, backgroundColor: colores.fondo, borderRadius: 12, padding: 8, alignItems: 'center' },
   totalNombre: { fontFamily: fuentes.texto, fontSize: 12, color: colores.texto2 },
   totalPuntos: { fontFamily: fuentes.titulo, fontSize: 24, color: colores.texto },
+  saldo: { backgroundColor: colores.fondo, borderRadius: 12, padding: 12, gap: 6, alignItems: 'flex-start' },
   espera: { fontFamily: fuentes.media, fontSize: 14, color: colores.texto2, textAlign: 'center' },
 });

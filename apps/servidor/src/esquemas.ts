@@ -8,17 +8,25 @@
  */
 import { z } from 'zod';
 import { ficha, type Accion, type Valor } from '@domino/juego';
+import { REGLAS_MONEDAS } from './monedas/reglas.js';
 
 export const esquemaConexion = z.object({
-  nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 letras.').max(20, 'Máximo 20 letras.'),
-  // Si el token no existe en el servidor, simplemente se crea una sesión nueva.
-  token: z.string().max(100).optional(),
+  token: z.string({ error: 'Inicia sesión para jugar.' }).min(1, 'Inicia sesión para jugar.').max(2000),
+});
+
+export const esquemaCredenciales = z.object({
+  nombre: z
+    .string()
+    .trim()
+    .regex(/^[\p{L}\p{N}_]{3,20}$/u, 'El nombre de usuario lleva de 3 a 20 letras, números o _ (sin espacios).'),
+  contrasena: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres.').max(100),
 });
 
 export const esquemaCrearMesa = z.object({
   modo: z.enum(['2v2', '1v1', 'pintintin']),
   conRobo: z.boolean().optional(),
   puntosParaGanar: z.number().int().min(50).max(500).optional(),
+  apuesta: z.number().int().min(0).max(REGLAS_MONEDAS.apuestaMaxima).optional(),
 });
 
 export const esquemaUnirse = z.object({

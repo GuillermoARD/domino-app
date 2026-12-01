@@ -4,35 +4,33 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import type { ModoJuego } from '@domino/juego';
-import { iniciarServidor, type ServidorEnMarcha } from './servidor.js';
-import { armarMesa, jugarSolo, crearClientes, esperarEstado } from './pruebas/clientes.js';
+import { armarMesa, jugarSolo, crearClientes, esperarEstado, servidorDePrueba } from './pruebas/clientes.js';
 
-let servidor: ServidorEnMarcha;
-const { nuevoCliente, conectar, cerrarTodos } = crearClientes(() => servidor.puerto);
+let servidor: Awaited<ReturnType<typeof servidorDePrueba>>;
+const { nuevoCliente, conectar, cerrarTodos } = crearClientes(() => servidor.url);
 
 beforeAll(async () => {
-  servidor = await iniciarServidor({ puerto: 0, msEntreManos: 0 });
+  servidor = await servidorDePrueba({ msEntreManos: 0 });
 });
 afterAll(() => servidor.cerrar());
 afterEach(cerrarTodos);
 
 describe('conexión', () => {
-  it('rechaza conectarse sin un nombre válido', async () => {
-    const c = nuevoCliente('A'); // muy corto
+  it('sin iniciar sesión no se puede conectar', async () => {
+    const c = nuevoCliente(undefined);
     const error = await new Promise<Error>((ok) => c.once('connect_error', ok));
-    expect(error.message).toContain('al menos 2 letras');
+    expect(error.message).toContain('Inicia sesión');
   });
 
-  it('al conectar recibe su sesión con un token', async () => {
+  it('un token inventado o alterado se rechaza', async () => {
+    const c = nuevoCliente('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.firma-falsa');
+    const error = await new Promise<Error>((ok) => c.once('connect_error', ok));
+    expect(error.message).toContain('Inicia sesión otra vez');
+  });
+
+  it('al conectar recibe su sesión con su nombre y sus monedas', async () => {
     const ana = await conectar('Ana');
-    expect(ana.sesion).toMatchObject({ nombre: 'Ana', reconectado: false });
-    expect(ana.sesion.token).toMatch(/^[0-9a-f-]{36}$/);
-  });
-
-  it('un token inventado no da error: simplemente crea una sesión nueva', async () => {
-    const ana = await conectar('Ana', 'token-inventado');
-    expect(ana.sesion.reconectado).toBe(false);
-    expect(ana.sesion.token).not.toBe('token-inventado');
+    expect(ana.sesion).toMatchObject({ nombre: expect.stringMatching(/^Ana/), monedas: 1000, reconectado: false });
   });
 });
 
@@ -55,7 +53,7 @@ describe('mesas', () => {
     expect(ea.vista.miMano).toHaveLength(7);
     expect(eb.vista.miMano).toHaveLength(7);
     expect(ea.vista.miMano).not.toEqual(eb.vista.miMano);
-    expect(ea.mesa.asientos.map((a) => a?.nombre)).toEqual(['Ana', 'Beto']);
+    expect(ea.mesa.asientos.map((a) => a?.nombre)).toEqual([ana.sesion.nombre, beto.sesion.nombre]);
     // El reloj de turno está corriendo (unos 20 s en el futuro).
     expect(ea.turnoVence).toBeGreaterThan(Date.now());
   });

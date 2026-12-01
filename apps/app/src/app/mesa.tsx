@@ -16,6 +16,7 @@ import type { Ficha as TipoFicha, Jugada } from '@domino/juego';
 import type { EstadoParaJugador, InfoMesa } from '@domino/servidor/protocolo';
 import { Boton } from '../componentes/Boton';
 import { Ficha } from '../componentes/Ficha';
+import { Monedas } from '../componentes/Monedas';
 import { ResultadoMano } from '../componentes/ResultadoMano';
 import { Tablero } from '../componentes/Tablero';
 import { useConexion } from '../conexion/ConexionProvider';
@@ -47,7 +48,8 @@ function SalaDeEspera({ mesa, onSalir }: { mesa: InfoMesa; onSalir: () => void }
     <ScrollView contentContainerStyle={estilos.contenido}>
       <Text style={estilos.titulo}>Mesa {NOMBRE_MODO[mesa.config.modo]}</Text>
       <Text style={estilos.ayuda}>
-        A {mesa.config.puntosParaGanar} puntos{mesa.config.conRobo ? ' · con robo' : ''}. Comparte este código:
+        A {mesa.config.puntosParaGanar} puntos{mesa.config.conRobo ? ' · con robo' : ''}
+        {mesa.apuesta > 0 ? ` · entrada ${mesa.apuesta} (se cobra al empezar)` : ' · sin apuesta'}. Comparte este código:
       </Text>
       <Pressable
         onPress={() => void Share.share({ message: `Juega dominó conmigo. Código de la mesa: ${mesa.codigo}` })}
@@ -136,7 +138,10 @@ function Partida({ estado, onSalir }: { estado: EstadoParaJugador; onSalir: () =
               <Text style={[estilos.marcadorPuntos, eq === estado.miEquipo && { color: colores.oro }]}>{puntos}</Text>
             </View>
           ))}
-          <Text style={estilos.ayuda}>a {estado.mesa.config.puntosParaGanar}</Text>
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Text style={estilos.ayuda}>a {estado.mesa.config.puntosParaGanar}</Text>
+            {estado.mesa.apuesta > 0 && <Monedas cantidad={estado.mesa.apuesta * estado.mesa.asientos.length} />}
+          </View>
         </View>
       </View>
 
