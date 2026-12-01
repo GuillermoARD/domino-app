@@ -43,7 +43,8 @@ Colores: fondo #0E1714, superficie #18261F, borde #2A3B33, verde mesa #1F5E46, d
 
 ### Progreso del paso 1
 - [x] Fichas (28), barajar (Fisher–Yates con `crypto.randomInt`), repartir por modo, `ModoJuego` y `ConfigPartida`.
-- [ ] Mesa: colocar fichas en los extremos, validar jugadas, salida (quién empieza).
+- [x] Mesa: colocar fichas en las puntas (inmutable), validar jugadas, jugadas posibles, salida de la primera mano (`mano.ts`, `mesa.ts`, `salida.ts`).
+  - **PENDIENTE (preguntar):** en 1v1/pintintín, si nadie tiene el doble seis, ahora sale el doble más alto y, si no hay dobles, la ficha con más puntos. Confirmar.
 - [ ] Turnos, pase, robo del pozo.
 - [ ] Fin de mano: dominada y tranque; conteo de puntos y capicúa.
 - [ ] Partida completa hasta 200 puntos.

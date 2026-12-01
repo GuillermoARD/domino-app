@@ -3,3 +3,6 @@ export * from './juego/fichas.js';
 export * from './juego/barajar.js';
 export * from './juego/modos.js';
 export * from './juego/repartir.js';
+export * from './juego/mano.js';
+export * from './juego/mesa.js';
+export * from './juego/salida.js';
