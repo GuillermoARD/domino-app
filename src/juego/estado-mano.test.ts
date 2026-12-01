@@ -190,6 +190,7 @@ describe('fin de la mano', () => {
       ganador: 0,
       ultimaJugada: { ficha: ficha(6, 1), lado: 'izquierda' },
       ladosQuePegaban: ['izquierda'],
+      puntasAntes: { izquierda: 6, derecha: 2 },
     });
     expect(() => aplicarAccion(e, 1, PASAR)).toThrow('ya terminó');
   });
@@ -227,7 +228,7 @@ describe('fin de la mano', () => {
     );
     e = aplicarAccion(e, 0, jugarDer(ficha(6, 6)));
     e = aplicarAccion(e, 1, jugarDer(ficha(6, 5))); // puntas 6 | 5: nadie tiene ni 6 ni 5
-    expect(e.resultado).toEqual({ tipo: 'tranque' });
+    expect(e.resultado).toEqual({ tipo: 'tranque', trancador: 1 });
   });
 
   it('con robo NO hay tranque mientras quede pozo', () => {
@@ -243,7 +244,8 @@ describe('fin de la mano', () => {
     e = aplicarAccion(e, 1, jugarDer(ficha(6, 5)));
     expect(e.resultado).toBeNull();
     e = aplicarAccion(e, 0, ROBAR); // roba el 0-0, el pozo se acaba y nadie lleva
-    expect(e.resultado).toEqual({ tipo: 'tranque' });
+    // Trancó J1: fue el último en poner ficha.
+    expect(e.resultado).toEqual({ tipo: 'tranque', trancador: 1 });
   });
 });
 

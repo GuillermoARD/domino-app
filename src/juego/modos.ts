@@ -36,15 +36,23 @@ export function tamanoPozo(modo: ModoJuego): number {
 }
 
 /**
- * Cómo se cuentan los puntos en el pintintín (tranque y dominada).
- * PENDIENTE: el dueño del proyecto todavía no ha decidido la regla.
- * Por eso es configurable. Ver la pregunta en CLAUDE.md.
+ * Reglas de puntos. Valores por defecto = reglas dominicanas acordadas con el dueño.
+ * Están en la config para poder cambiarlas sin tocar la lógica.
  */
-export type PuntajePintintin =
-  /** El ganador se lleva los puntos de las manos de los otros dos. */
-  | 'suma-rivales'
-  /** El ganador se lleva solo los puntos de la mano más alta de los rivales. */
-  | 'mano-mas-alta';
+export interface ReglasPuntos {
+  /** Bono por dominar con capicúa (la última ficha pega en las dos puntas). */
+  readonly bonoCapicua: number;
+  /** ¿Cuenta la capicúa si las dos puntas tenían el mismo número? */
+  readonly capicuaConPuntasIguales: boolean;
+  /** Bono para quien juega una ficha y nadie más va (todos los demás pasan). */
+  readonly bonoPase: number;
+}
+
+export const REGLAS_PUNTOS_POR_DEFECTO: ReglasPuntos = {
+  bonoCapicua: 30,
+  capicuaConPuntasIguales: false,
+  bonoPase: 30,
+};
 
 /** Configuración de una partida concreta (la elige quien crea la mesa). */
 export interface ConfigPartida {
@@ -53,11 +61,17 @@ export interface ConfigPartida {
   readonly conRobo: boolean;
   /** Puntos para ganar la partida. Por defecto, 200. */
   readonly puntosParaGanar: number;
-  /** Solo se usa en pintintín. */
-  readonly puntajePintintin: PuntajePintintin;
+  readonly reglasPuntos: ReglasPuntos;
 }
 
 export const PUNTOS_PARA_GANAR_POR_DEFECTO = 200;
+
+/** Todo es opcional; en las reglas de puntos puedes cambiar solo una (ej. `{ bonoPase: 25 }`). */
+export interface OpcionesConfig {
+  readonly conRobo?: boolean;
+  readonly puntosParaGanar?: number;
+  readonly reglasPuntos?: Partial<ReglasPuntos>;
+}
 
 /**
  * Crea una configuración con valores por defecto y la valida.
@@ -65,13 +79,13 @@ export const PUNTOS_PARA_GANAR_POR_DEFECTO = 200;
  */
 export function crearConfig(
   modo: ModoJuego,
-  opciones: Partial<Omit<ConfigPartida, 'modo'>> = {},
+  opciones: OpcionesConfig = {},
 ): ConfigPartida {
   const config: ConfigPartida = {
     modo,
     conRobo: opciones.conRobo ?? false,
     puntosParaGanar: opciones.puntosParaGanar ?? PUNTOS_PARA_GANAR_POR_DEFECTO,
-    puntajePintintin: opciones.puntajePintintin ?? 'suma-rivales',
+    reglasPuntos: { ...REGLAS_PUNTOS_POR_DEFECTO, ...opciones.reglasPuntos },
   };
 
   if (config.conRobo && !REGLAS_MODO[modo].permiteRobo) {

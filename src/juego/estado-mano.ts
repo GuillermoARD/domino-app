@@ -13,7 +13,7 @@
  * cada jugador. Como TODA la validación está aquí, un cliente tramposo no puede
  * jugar fuera de turno, jugar fichas que no tiene ni pasar cuando lleva.
  */
-import { type Ficha } from './fichas.js';
+import { type Ficha, type Valor } from './fichas.js';
 import { mismaFicha, quitarFicha, tieneFicha } from './mano.js';
 import {
   colocar,
@@ -21,6 +21,7 @@ import {
   jugadasPosibles,
   ladosValidos,
   mesaVacia,
+  puntas,
   type Jugada,
   type Lado,
   type Mesa,
@@ -48,8 +49,14 @@ export type Resultado =
       readonly ultimaJugada: Jugada;
       /** Dónde pegaba la última ficha antes de ponerla. Si son los dos lados → posible capicúa. */
       readonly ladosQuePegaban: readonly Lado[];
+      /** Las puntas justo antes de la última ficha (para saber si eran iguales). */
+      readonly puntasAntes: { readonly izquierda: Valor; readonly derecha: Valor } | null;
     }
-  | { readonly tipo: 'tranque' };
+  | {
+      readonly tipo: 'tranque';
+      /** Quién puso la última ficha, la que trancó el juego. */
+      readonly trancador: number;
+    };
 
 export interface EstadoMano {
   readonly config: ConfigPartida;
@@ -202,9 +209,15 @@ function jugar(estado: EstadoMano, jugador: number, jugada: Jugada): EstadoMano 
 
   let resultado: Resultado | null = null;
   if (manoNueva.length === 0) {
-    resultado = { tipo: 'dominada', ganador: jugador, ultimaJugada: jugada, ladosQuePegaban };
+    resultado = {
+      tipo: 'dominada',
+      ganador: jugador,
+      ultimaJugada: jugada,
+      ladosQuePegaban,
+      puntasAntes: puntas(estado.mesa),
+    };
   } else if (estaTrancada(manos, mesa, estado.pozo, estado.config.conRobo)) {
-    resultado = { tipo: 'tranque' };
+    resultado = { tipo: 'tranque', trancador: jugador };
   }
 
   return {
@@ -234,9 +247,16 @@ function robar(estado: EstadoMano, jugador: number): EstadoMano {
     manos,
     pozo: restoPozo,
     historial: [...estado.historial, { tipo: 'robo', jugador, ficha: robada }],
-    resultado: trancada ? { tipo: 'tranque' } : null,
+    // Si al robar la última ficha nadie puede jugar, trancó el último que puso ficha.
+    resultado: trancada ? { tipo: 'tranque', trancador: ultimoQueJugo(estado) } : null,
     // El turno NO cambia: sigue robando hasta que pueda jugar o se acabe el pozo.
   };
+}
+
+function ultimoQueJugo(estado: EstadoMano): number {
+  const ultimo = estado.historial.findLast((e) => e.tipo === 'jugo');
+  if (!ultimo) throw new Error('No hay tranque sin fichas en la mesa.');
+  return ultimo.jugador;
 }
 
 function pasar(estado: EstadoMano, jugador: number): EstadoMano {

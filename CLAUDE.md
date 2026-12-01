@@ -13,7 +13,15 @@ App móvil de dominó online, estilo dominicano, con monedas tipo 8 Ball Pool. S
 - **Pintintín (1v1v1):** 3 jugadores, 7 fichas cada uno, 7 en el pozo.
 - En 1v1 y pintintín: opción **con robo** (si no llevas, robas del pozo hasta poder jugar; si se acaba, pasas) o **sin robo** (si no llevas, pasas).
 - Partidas a 200 puntos (configurable). Reglas dominicanas: pase, tranque y bono por capicúa.
-- **PENDIENTE (preguntar al dueño):** cómo se cuentan los puntos en pintintín al tranque y a la dominada. Está configurable en `PuntajePintintin` (`src/juego/modos.ts`) con un valor provisional.
+
+## Reglas de puntos (confirmadas por el dueño) – `src/juego/puntuacion.ts`
+- **Dominada:** el ganador (o su pareja) se lleva la suma de TODAS las fichas que quedan en las manos.
+- **Capicúa:** +30 si la última ficha pega en las dos puntas. Por defecto no cuenta si las puntas eran iguales (`capicuaConPuntasIguales`, sin confirmar).
+- **Pase:** +30 para quien juega una ficha y nadie más va (todos los demás pasan seguido). En 1v1 basta con que el rival pase.
+- **Tranque 2v2:** el que tranca se compara con el jugador de su derecha (el siguiente en turno). Gana el de menos puntos; empate → gana el que trancó. Se suman las 4 manos.
+- **Tranque 1v1 y pintintín:** gana el de menos puntos y se lleva lo de los demás. Empate con el que trancó → gana el que trancó. (Supuesto sin confirmar: si empatan dos que no trancaron, gana el primero en turno después del que trancó.)
+- **Salida:** primera mano, el doble más alto (si no hay dobles, la ficha más alta), obligado. Manos siguientes: el ganador de la mano anterior, libre.
+- Los puntos se suman al final de cada mano (incluidos los de pase). Si varios pasan de 200 en la misma mano, gana el que tenga más; empate → el que ganó la mano.
 
 ## Tipos de partida
 - **Ranked:** solo o con compañero. El matchmaking intenta parejas fijas contra parejas fijas, y solos contra solos. Rango individual. Entrada según rango: Bronce 200, Plata 500, Oro 1,500, Diamante 5,000.
@@ -44,12 +52,11 @@ Colores: fondo #0E1714, superficie #18261F, borde #2A3B33, verde mesa #1F5E46, d
 ### Progreso del paso 1
 - [x] Fichas (28), barajar (Fisher–Yates con `crypto.randomInt`), repartir por modo, `ModoJuego` y `ConfigPartida`.
 - [x] Mesa: colocar fichas en las puntas (inmutable), validar jugadas, jugadas posibles, salida de la primera mano (`mano.ts`, `mesa.ts`, `salida.ts`).
-  - **PENDIENTE (preguntar):** en 1v1/pintintín, si nadie tiene el doble seis, ahora sale el doble más alto y, si no hay dobles, la ficha con más puntos. Confirmar.
 - [x] Turnos, pase, robo del pozo, dominada y tranque (`estado-mano.ts`, patrón reducer: `aplicarAccion(estado, jugador, accion)`). Tranque se detecta en cuanto nadie puede jugar ni robar.
 - [x] Vista por jugador (`vista.ts`): el servidor solo envía a cada cliente lo que puede ver.
-  - **PENDIENTE (preguntar):** ¿el "pase" da puntos (ej. pase corrido en 2v2)? ¿Al robar, se roba de una en una (así está ahora)?
-- [ ] Fin de mano: dominada y tranque; conteo de puntos y capicúa.
-- [ ] Partida completa hasta 200 puntos.
+- [x] Conteo de puntos (`puntuacion.ts`) y partida completa hasta 200 (`partida.ts`).
+- [ ] Bot/IA para el modo "contra la IA".
+- **Siguiente gran paso:** servidor con Node + Socket.IO.
 
 ## Comandos
 - `npm test` – corre los tests una vez (Vitest).

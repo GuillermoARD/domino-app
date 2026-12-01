@@ -64,7 +64,7 @@ describe('vistaJugador (anti-trampas)', () => {
     fin = aplicarAccion(fin, 0, { tipo: 'pasar' });
     fin = aplicarAccion(fin, 1, { tipo: 'jugar', jugada: { ficha: ficha(3, 4), lado: 'derecha' } });
     // Puntas 6 | 4. J0: 1-2, 5-5. J1: 0-0. Nadie lleva y no hay pozo → tranque.
-    expect(fin.resultado).toEqual({ tipo: 'tranque' });
+    expect(fin.resultado).toEqual({ tipo: 'tranque', trancador: 1 });
     expect(vistaJugador(fin, 0).manosReveladas).toEqual(fin.manos);
   });
 });
