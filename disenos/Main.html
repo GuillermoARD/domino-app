@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inicio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2B544;text-decoration:none}a:hover{color:#FFD27A}
+</style>
+<style>body{background:#050807;display:flex;justify-content:center;padding:24px 0}</style>
+</head>
+<body>
+<template id="t">
+
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0E1714; color: #EEF3EF; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <div style="padding: 20px 20px 12px; display: flex; align-items: center; justify-content: space-between">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 48px; height: 48px; border-radius: 50%; background: #1F5E46; border: 2px solid #F2B544; display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 20px; color: #F2B544">G</div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <div style="font-weight: 600; font-size: 16px">Guillermo</div>
+        <div style="font-size: 12px; color: #A9B8B0">Nivel 12 · Plata II</div>
+      </div>
+    </div>
+    <button aria-label="Comprar monedas" style="display: flex; align-items: center; gap: 8px; background: #18261F; border: 1px solid #2A3B33; color: #EEF3EF; border-radius: 999px; padding: 8px 8px 8px 12px; font: 600 15px Inter, sans-serif; min-height: 44px">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#F2B544"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#9A6A10" stroke-width="1.5"/></svg>
+      {{coins}}
+      <span style="width: 28px; height: 28px; border-radius: 50%; background: #F2B544; color: #0E1714; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700">+</span>
+    </button>
+  </div>
+
+  <div style="flex: 1; overflow: hidden; padding: 8px 20px 0; display: flex; flex-direction: column; gap: 20px">
+
+    <div style="background: #18261F; border: 1px solid #2A3B33; border-radius: 16px; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <div style="font-size: 12px; color: #A9B8B0; text-transform: uppercase; letter-spacing: 0.08em">Bono diario · Día 4</div>
+        <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px">+500 monedas</div>
+      </div>
+      <button style="background: #F2B544; color: #0E1714; border: 0; border-radius: 12px; padding: 0 18px; min-height: 44px; font: 700 15px Inter, sans-serif">Reclamar</button>
+    </div>
+
+    <a href="Mesa.html" style="display: block; border-radius: 20px; background: #1F5E46; padding: 22px 20px; color: #EEF3EF">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1">Partida rápida</div>
+          <div style="font-size: 14px; color: #CFE3D8">2 vs 2 · A 200 puntos</div>
+        </div>
+        <div style="display: flex; gap: 6px; transform: rotate(-8deg)">
+          <div style="width: 30px; height: 60px; background: #F7F3E8; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 4px 0; box-sizing: border-box">
+            <div style="display: flex; gap: 4px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span></div>
+            <div style="width: 22px; height: 1px; background: #9AA59F"></div>
+            <div style="display: flex; gap: 4px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span></div>
+          </div>
+          <div style="width: 30px; height: 60px; background: #F7F3E8; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 4px 0; box-sizing: border-box; margin-top: 10px">
+            <div style="display: flex; gap: 4px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span></div>
+            <div style="width: 22px; height: 1px; background: #9AA59F"></div>
+            <div style="display: flex; gap: 4px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span><span style="width: 6px; height: 6px; border-radius: 50%; background: #0E1714"></span></div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; background: #F2B544; color: #0E1714; border-radius: 12px; padding: 12px 20px; font-weight: 700; font-size: 16px">Jugar ahora</div>
+    </a>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px">Mesas por ciudad</div>
+        <div style="font-size: 13px; color: #A9B8B0">Entrada → Premio</div>
+      </div>
+      <sc-for list="{{cities}}" as="c" hint-placeholder-count="3">
+        <button style="display: flex; align-items: center; justify-content: space-between; width: 100%; background: #18261F; border: 1px solid #2A3B33; border-radius: 14px; padding: 12px 14px; color: #EEF3EF; font-family: Inter, sans-serif; text-align: left; min-height: 64px; opacity: {{c.opacity}}">
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <div style="font-weight: 600; font-size: 16px">{{c.name}}</div>
+            <div style="font-size: 12px; color: #A9B8B0">{{c.sub}}</div>
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px">
+            <div style="font-weight: 700; font-size: 15px; color: #F2B544">{{c.entry}}</div>
+            <div style="font-size: 12px; color: #A9B8B0">gana {{c.prize}}</div>
+          </div>
+        </button>
+      </sc-for>
+    </div>
+  </div>
+
+  <nav style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #121E1A; border-top: 1px solid #2A3B33; padding: 8px 8px 24px">
+    <a href="Main.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; color: #F2B544; font-size: 12px; font-weight: 600">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Inicio</a>
+    <a href="Ranking.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; color: #A9B8B0; font-size: 12px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>Ranking</a>
+    <a href="#tienda" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; color: #A9B8B0; font-size: 12px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h16l-1.5 12h-13zM9 8V6a3 3 0 0 1 6 0v2"/></svg>Tienda</a>
+    <a href="#perfil" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; color: #A9B8B0; font-size: 12px">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Perfil</a>
+  </nav>
+</div>
+</template>
+<div id="root"></div>
+<script>
+
+class DCLogic{constructor(p){this.props=p||{};this.state={}}setState(s){Object.assign(this.state,s);render()}}
+function get(sc,p){p=p.trim();if(p==='true')return true;if(p==='false')return false;if(/^-?\d+(\.\d+)?$/.test(p))return +p;return p.split('.').reduce((o,k)=>o==null?undefined:o[k],sc)}
+function interp(s,sc){return s.replace(/\{\{\s*([^}]+?)\s*\}\}/g,(_,p)=>{const v=get(sc,p);return v==null?'':v})}
+function expand(node,sc){for(const ch of [...node.childNodes]){
+ if(ch.nodeType===3){if(ch.textContent.includes('{{'))ch.textContent=interp(ch.textContent,sc);continue}
+ if(ch.nodeType!==1)continue;
+ const tag=ch.tagName.toLowerCase();
+ if(tag==='sc-for'){const m=ch.getAttribute('list').match(/\{\{\s*(.+?)\s*\}\}/);const list=get(sc,m[1])||[];const as=ch.getAttribute('as');const fr=document.createDocumentFragment();list.forEach((it,i)=>{const s=Object.assign(Object.create(sc),{[as]:it,$index:i});const t=ch.cloneNode(true);expand(t,s);while(t.firstChild)fr.appendChild(t.firstChild)});ch.replaceWith(fr);continue}
+ if(tag==='sc-if'){const m=ch.getAttribute('value').match(/\{\{\s*(.+?)\s*\}\}/);if(get(sc,m[1])){expand(ch,sc);ch.replaceWith(...ch.childNodes)}else ch.remove();continue}
+ for(const a of [...ch.attributes]){const w=a.value.match(/^\{\{\s*(.+?)\s*\}\}$/);
+  if(a.name.startsWith('on')){ch.removeAttribute(a.name);if(w){const fn=get(sc,w[1]);if(typeof fn==='function')ch.addEventListener(a.name.slice(2),fn)}continue}
+  if(a.value.includes('{{'))a.value=interp(a.value,sc)}
+ expand(ch,sc)}}
+
+
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      coins: '12,500',
+      cities: [
+        { name: 'Santiago', sub: 'Principiantes · Nivel 1+', entry: '100', prize: '360', opacity: 1 },
+        { name: 'Santo Domingo', sub: 'Intermedio · Nivel 8+', entry: '500', prize: '1,800', opacity: 1 },
+        { name: 'Punta Cana', sub: 'Se desbloquea en nivel 20', entry: '2,500', prize: '9,000', opacity: 0.55 }
+      ]
+    };
+  }
+}
+
+const c = new Component({});
+function render(){const w=document.createElement('div');w.appendChild(document.getElementById('t').content.cloneNode(true));expand(w,c.renderVals());document.getElementById('root').replaceChildren(...w.childNodes)}
+render();
+</script>
+</body>
+</html>
