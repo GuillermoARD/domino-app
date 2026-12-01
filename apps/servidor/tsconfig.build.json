@@ -8,5 +8,5 @@
     // Al compilar usamos el @domino/juego YA compilado (dist), no su código fuente.
     "customConditions": []
   },
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/pruebas"]
 }

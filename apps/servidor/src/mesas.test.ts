@@ -69,6 +69,45 @@ describe('GestorMesas', () => {
     expect(gestor.cantidadMesas).toBe(0);
   });
 
+  it('desconectarse durante la partida guarda el asiento y reconectar lo recupera', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    gestor.desconectar('b');
+    expect(gestor.infoMesa(gestor.mesaDe('a')!).asientos[1]?.conectado).toBe(false);
+    expect(gestor.mesaDe('b')?.codigo).toBe(codigo); // sigue siendo su mesa
+
+    expect(gestor.reconectar('b')?.codigo).toBe(codigo);
+    expect(gestor.infoMesa(gestor.mesaDe('a')!).asientos[1]?.conectado).toBe(true);
+  });
+
+  it('el que abandona (salir) no puede volver', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    gestor.salir('b');
+    expect(gestor.reconectar('b')).toBeNull();
+  });
+
+  it('jugarAutomatico hace avanzar el turno con una jugada legal', () => {
+    const { codigo } = gestor.crearMesa(ana, '2v2', {});
+    gestor.unirse(beto, codigo);
+    gestor.unirse(carla, codigo);
+    gestor.unirse({ id: 'd', nombre: 'Dani' }, codigo);
+    const antes = gestor.turno(codigo)!.asiento;
+    expect(gestor.jugarAutomatico(codigo)).toBe(true);
+    // En la primera mano el bot sale con el 6-6 obligado.
+    const mesa = gestor.buscar(codigo)!;
+    expect(mesa.partida!.mano.mesa.fichas[0]?.ficha).toEqual({ a: 6, b: 6 });
+    expect(gestor.turno(codigo)!.asiento).toBe((antes + 1) % 4);
+  });
+
+  it('si todos se desconectan a mitad de partida, la mesa NO se borra (los bots la terminan)', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    gestor.desconectar('a');
+    gestor.desconectar('b');
+    expect(gestor.buscar(codigo)).not.toBeNull();
+  });
+
   it('salir durante la partida deja al jugador como desconectado', () => {
     const { codigo } = gestor.crearMesa(ana, '1v1', {});
     gestor.unirse(beto, codigo);

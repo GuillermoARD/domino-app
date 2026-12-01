@@ -71,13 +71,15 @@ tsconfig.base.json                  Config de TypeScript compartida
 ### Progreso del paso 2 (servidor)
 - [x] Protocolo tipado (`apps/servidor/src/protocolo.ts`), validación con Zod (`esquemas.ts`), `GestorMesas` en memoria (`mesas.ts`), capa Socket.IO (`servidor.ts`).
 - [x] Mesas privadas con código de 6 caracteres; la partida empieza al llenarse; cada jugador recibe solo su vista; siguiente mano tras una pausa.
-- [ ] Reconexión (hoy el id del jugador es `socket.id`; al reconectar es otro jugador).
-- [ ] Tiempo límite por turno y bot que juega por el desconectado.
+- [x] Reconexión con token de sesión (`sesiones.ts`): el servidor da un token en `sesion:iniciada`; la app lo manda en `auth` al reconectar y recupera su asiento. Desconectarse ≠ salir: antes de empezar libera el asiento; jugando lo guarda.
+- [x] Reloj por mesa en `servidor.ts` (`huboCambio` → `programarReloj`): 20 s por turno (`turnoVence` en el estado), 1.5 s si está desconectado, 4 s entre manos. Si todos se van a mitad de partida, los bots la terminan y la mesa se borra.
+- [x] Bot en `@domino/juego` (`bot.ts`, `elegirAccion(vista)`): decide solo con la vista del jugador (no hace trampa). Sirve también para el modo contra la IA.
+- **Cliente (lección aprendida):** el servidor puede mandar varios estados seguidos con "es mi turno". La app debe enviar UNA acción a la vez y actuar con el estado de `version` más alta (ver `jugarSolo` en `apps/servidor/src/pruebas/clientes.ts`).
 - [ ] Cuentas de usuario + PostgreSQL (monedas, entradas, bote, comisión 10%).
 - [ ] Matchmaking (ranked, amistosas, mesas por ciudad).
 
 ### Protocolo Socket.IO (resumen)
-- Conexión: `io(url, { auth: { nombre } })`.
+- Conexión: `io(url, { auth: (cb) => cb({ nombre, token }) })`. El servidor responde con `sesion:iniciada` ({ jugadorId, token, nombre, reconectado }).
 - App → servidor (con respuesta `{ ok: true, ... } | { ok: false, error }`): `mesa:crear`, `mesa:unirse`, `mesa:salir`, `juego:accion`.
 - Servidor → app: `mesa:actualizada` (InfoMesa), `partida:estado` (EstadoParaJugador, con `version`).
 

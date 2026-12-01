@@ -11,6 +11,8 @@ import { ficha, type Accion, type Valor } from '@domino/juego';
 
 export const esquemaConexion = z.object({
   nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 letras.').max(20, 'Máximo 20 letras.'),
+  // Si el token no existe en el servidor, simplemente se crea una sesión nueva.
+  token: z.string().max(100).optional(),
 });
 
 export const esquemaCrearMesa = z.object({

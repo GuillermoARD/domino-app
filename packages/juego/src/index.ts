@@ -10,3 +10,4 @@ export * from './juego/estado-mano.js';
 export * from './juego/vista.js';
 export * from './juego/puntuacion.js';
 export * from './juego/partida.js';
+export * from './juego/bot.js';

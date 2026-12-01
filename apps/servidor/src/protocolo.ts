@@ -26,9 +26,23 @@ export interface DatosUnirse {
   codigo: string;
 }
 
-/** Al conectarse, la app manda su nombre en `auth` (ej. `io(url, { auth: { nombre } })`). */
+/**
+ * Al conectarse, la app manda esto en `auth`. El token lo da el servidor la primera vez
+ * (evento `sesion:iniciada`); la app lo guarda y lo manda en cada reconexión:
+ *   io(url, { auth: (cb) => cb({ nombre, token: tokenGuardado }) })
+ */
 export interface DatosConexion {
   nombre: string;
+  token?: string;
+}
+
+export interface InfoSesion {
+  jugadorId: string;
+  /** Secreto: la app lo guarda y no se lo enseña a nadie. */
+  token: string;
+  nombre: string;
+  /** true si recuperó una sesión anterior (y su asiento, si estaba en una mesa). */
+  reconectado: boolean;
 }
 
 export interface EventosCliente {
@@ -71,16 +85,23 @@ export interface EstadoParaJugador {
   ultimoConteo: PuntosDeMano | null;
   /** Equipo ganador de la partida, o null si sigue. */
   ganador: number | null;
+  /** Momento (ms desde 1970, como Date.now()) en que se acaba el turno actual; null si no corre el reloj. */
+  turnoVence: number | null;
 }
 
 export interface EventosServidor {
+  /** Justo al conectar: la identidad del jugador. */
+  'sesion:iniciada': (sesion: InfoSesion) => void;
   /** Alguien entró, salió o se desconectó. */
   'mesa:actualizada': (mesa: InfoMesa) => void;
   /** Cambió la partida (jugada, robo, pase, mano nueva...). */
   'partida:estado': (estado: EstadoParaJugador) => void;
 }
 
-/** Datos que el servidor guarda en cada conexión (`socket.data`). */
+/** Datos que el servidor guarda en cada conexión (`socket.data`). Nunca se envían tal cual. */
 export interface DatosSocket {
+  jugadorId: string;
   nombre: string;
+  token: string;
+  reconectado: boolean;
 }

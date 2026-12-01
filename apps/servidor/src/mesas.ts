@@ -12,6 +12,7 @@
 import {
   accionEnPartida,
   aleatorioSeguro,
+  elegirAccion,
   crearConfig,
   equipoDe,
   iniciarPartida,
@@ -48,6 +49,8 @@ interface Mesa {
   readonly asientos: (Sentado | null)[];
   partida: EstadoPartida | null;
   version: number;
+  /** Cuándo se acaba el turno actual (lo pone el reloj del servidor). */
+  turnoVence: number | null;
 }
 
 /** Sin letras que se confunden (I, L, O) ni números parecidos (0, 1). */
@@ -73,7 +76,7 @@ export class GestorMesas {
     const asientos: (Sentado | null)[] = Array.from({ length: REGLAS_MODO[modo].jugadores }, () => null);
     asientos[0] = { ...jugador, conectado: true };
 
-    this.mesas.set(codigo, { codigo, config, asientos, partida: null, version: 0 });
+    this.mesas.set(codigo, { codigo, config, asientos, partida: null, version: 0, turnoVence: null });
     this.mesaDeJugador.set(jugador.id, codigo);
     return { codigo, asiento: 0 };
   }
@@ -98,10 +101,9 @@ export class GestorMesas {
   }
 
   /**
-   * El jugador se va (o se desconectó).
+   * El jugador se VA a propósito (botón "salir").
    * - Si la partida no ha empezado, libera el asiento.
-   * - Si está jugando, queda como desconectado (más adelante: un bot juega por él).
-   * - Si ya no queda nadie conectado, la mesa se borra.
+   * - Si está jugando, abandona: el bot juega por él hasta el final y no puede volver.
    * Devuelve la mesa si sigue existiendo, para avisar a los demás.
    */
   salir(jugadorId: string): Mesa | null {
@@ -109,20 +111,53 @@ export class GestorMesas {
     if (!mesa) return null;
     this.mesaDeJugador.delete(jugadorId);
 
-    const asiento = mesa.asientos.findIndex((s) => s?.id === jugadorId);
+    const asiento = this.asientoDe(mesa, jugadorId);
     if (!mesa.partida) {
       mesa.asientos[asiento] = null;
     } else {
-      const sentado = mesa.asientos[asiento];
-      if (sentado) sentado.conectado = false;
+      mesa.asientos[asiento]!.conectado = false;
     }
     mesa.version++;
+    return this.borrarSiNoQuedaNadie(mesa) ? null : mesa;
+  }
 
-    if (mesa.asientos.every((s) => !s?.conectado)) {
-      this.borrarMesa(mesa);
-      return null;
-    }
+  /**
+   * Se le cayó la conexión (no es lo mismo que salir).
+   * - Antes de empezar: libera el asiento (así nadie se queda esperando a un fantasma).
+   * - Jugando: guarda su asiento para que pueda volver; mientras, juega el bot.
+   */
+  desconectar(jugadorId: string): Mesa | null {
+    const mesa = this.mesaDe(jugadorId);
+    if (!mesa) return null;
+    if (!mesa.partida) return this.salir(jugadorId);
+
+    mesa.asientos[this.asientoDe(mesa, jugadorId)]!.conectado = false;
+    mesa.version++;
+    return this.borrarSiNoQuedaNadie(mesa) ? null : mesa;
+  }
+
+  /** Volvió (con su token): recupera su asiento. Devuelve su mesa o null si no tenía. */
+  reconectar(jugadorId: string): Mesa | null {
+    const mesa = this.mesaDe(jugadorId);
+    if (!mesa) return null;
+    mesa.asientos[this.asientoDe(mesa, jugadorId)]!.conectado = true;
+    mesa.version++;
     return mesa;
+  }
+
+  /**
+   * Borra la mesa si ya no hay nadie conectado y no hay nada que terminar.
+   * Si la partida va por la mitad, NO se borra: los bots la terminan
+   * (con monedas en juego, el resultado tiene que quedar decidido).
+   */
+  borrarSiNoQuedaNadie(mesa: Mesa): boolean {
+    const nadie = mesa.asientos.every((s) => !s?.conectado);
+    const enCurso = mesa.partida !== null && mesa.partida.ganador === null;
+    if (nadie && !enCurso) {
+      this.borrarMesa(mesa);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -138,6 +173,32 @@ export class GestorMesas {
     mesa.partida = accionEnPartida(mesa.partida, asiento, accion);
     mesa.version++;
     return { mesa, manoTerminada: mesa.partida.mano.resultado !== null };
+  }
+
+  /** De quién es el turno ahora, o null si no se está jugando una mano. */
+  turno(codigo: string): { asiento: number; conectado: boolean } | null {
+    const mano = this.mesas.get(codigo)?.partida?.mano;
+    if (!mano || mano.resultado) return null;
+    const sentado = this.mesas.get(codigo)!.asientos[mano.turno];
+    return { asiento: mano.turno, conectado: sentado?.conectado ?? false };
+  }
+
+  /** El bot juega por el jugador de turno (se acabó su tiempo o está desconectado). */
+  jugarAutomatico(codigo: string): boolean {
+    const mesa = this.mesas.get(codigo);
+    const partida = mesa?.partida;
+    if (!mesa || !partida || partida.mano.resultado || partida.ganador !== null) return false;
+    const turno = partida.mano.turno;
+    // El bot decide con la MISMA vista que vería el jugador: no hace trampa.
+    const accion = elegirAccion(vistaJugador(partida.mano, turno));
+    mesa.partida = accionEnPartida(partida, turno, accion);
+    mesa.version++;
+    return true;
+  }
+
+  fijarTurnoVence(codigo: string, momento: number | null): void {
+    const mesa = this.mesas.get(codigo);
+    if (mesa) mesa.turnoVence = momento;
   }
 
   /** Reparte la siguiente mano si toca. Devuelve false si no había nada que hacer. */
@@ -191,6 +252,7 @@ export class GestorMesas {
       puntos: partida.puntos,
       ultimoConteo: partida.mano.resultado ? (partida.manosTerminadas.at(-1) ?? null) : null,
       ganador: partida.ganador,
+      turnoVence: mesa.turnoVence,
     };
   }
 
