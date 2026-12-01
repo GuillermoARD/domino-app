@@ -1,0 +1,79 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { GestorMesas, ErrorMesa } from './mesas.js';
+
+const ana = { id: 'a', nombre: 'Ana' };
+const beto = { id: 'b', nombre: 'Beto' };
+const carla = { id: 'c', nombre: 'Carla' };
+
+describe('GestorMesas', () => {
+  let gestor: GestorMesas;
+  beforeEach(() => {
+    gestor = new GestorMesas();
+  });
+
+  it('crea una mesa con un código de 6 caracteres y sienta al creador en el asiento 0', () => {
+    const { codigo, asiento } = gestor.crearMesa(ana, '1v1', {});
+    expect(codigo).toMatch(/^[A-Z0-9]{6}$/);
+    expect(asiento).toBe(0);
+    expect(gestor.infoMesa(gestor.mesaDe('a')!).estado).toBe('esperando');
+  });
+
+  it('rechaza una configuración imposible (2v2 con robo)', () => {
+    expect(() => gestor.crearMesa(ana, '2v2', { conRobo: true })).toThrow(ErrorMesa);
+  });
+
+  it('no deja estar en dos mesas a la vez', () => {
+    gestor.crearMesa(ana, '1v1', {});
+    expect(() => gestor.crearMesa(ana, '1v1', {})).toThrow('Ya estás en una mesa');
+  });
+
+  it('al llenarse la mesa empieza la partida', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    const r = gestor.unirse(beto, codigo);
+    expect(r).toEqual({ asiento: 1, empezo: true });
+    expect(gestor.infoMesa(gestor.mesaDe('a')!).estado).toBe('jugando');
+  });
+
+  it('código inexistente y mesa llena dan error', () => {
+    expect(() => gestor.unirse(beto, 'ZZZZZZ')).toThrow('No existe');
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    expect(() => gestor.unirse(carla, codigo)).toThrow('ya empezó');
+  });
+
+  it('cada jugador recibe solo su mano', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    const mesa = gestor.mesaDe('a')!;
+    const paraAna = gestor.estadoParaJugador(mesa, 0);
+    const paraBeto = gestor.estadoParaJugador(mesa, 1);
+    expect(paraAna.vista.miMano).toEqual(mesa.partida!.mano.manos[0]);
+    expect(paraBeto.vista.miMano).toEqual(mesa.partida!.mano.manos[1]);
+    expect(paraAna.vista.manosReveladas).toBeNull();
+  });
+
+  it('no deja jugar fuera de turno', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    const turno = gestor.mesaDe('a')!.partida!.mano.turno;
+    const otro = turno === 0 ? 'b' : 'a';
+    expect(() => gestor.accion(otro, { tipo: 'pasar' })).toThrow('No es tu turno');
+  });
+
+  it('salir antes de empezar libera el asiento; si no queda nadie, la mesa se borra', () => {
+    const { codigo } = gestor.crearMesa(ana, 'pintintin', {});
+    gestor.unirse(beto, codigo);
+    gestor.salir('b');
+    expect(gestor.infoMesa(gestor.mesaDe('a')!).asientos[1]).toBeNull();
+    gestor.salir('a');
+    expect(gestor.cantidadMesas).toBe(0);
+  });
+
+  it('salir durante la partida deja al jugador como desconectado', () => {
+    const { codigo } = gestor.crearMesa(ana, '1v1', {});
+    gestor.unirse(beto, codigo);
+    gestor.salir('b');
+    const info = gestor.infoMesa(gestor.mesaDe('a')!);
+    expect(info.asientos[1]).toEqual({ nombre: 'Beto', asiento: 1, conectado: false });
+  });
+});

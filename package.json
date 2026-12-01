@@ -1,18 +1,22 @@
 {
-  "name": "domino-rd",
+  "name": "domino-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Lógica del juego de dominó dominicano (2v2, 1v1, pintintín)",
+  "description": "Dominó dominicano online: lógica del juego, servidor y app",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @domino/juego && npm run build -w @domino/servidor",
+    "dev:servidor": "npm run dev -w @domino/servidor"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2",
-    "@types/node": "^26.6.11"
+    "vitest": "^5.1.2"
   }
 }

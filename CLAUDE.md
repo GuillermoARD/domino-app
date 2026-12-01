@@ -45,9 +45,20 @@ App móvil de dominó online, estilo dominicano, con monedas tipo 8 Ball Pool. S
 Colores: fondo #0E1714, superficie #18261F, borde #2A3B33, verde mesa #1F5E46, dorado #F2B544, texto #EEF3EF, texto secundario #A9B8B0. Fuentes: Space Grotesk (títulos) e Inter (texto).
 
 ## Orden de trabajo
-1. **Lógica del juego en TypeScript puro, con tests** (sin app ni servidor). ← estamos aquí
-2. Servidor con Node + Socket.IO.
+1. **Lógica del juego en TypeScript puro, con tests** (sin app ni servidor). ✅
+2. **Servidor con Node + Socket.IO.** ← estamos aquí
 3. App con React Native + Expo.
+
+## Estructura (monorepo con npm workspaces)
+```
+packages/juego/   @domino/juego     Lógica pura del juego (sin red, sin BD)
+apps/servidor/    @domino/servidor  Node + Socket.IO; usa @domino/juego
+apps/app/         (pendiente)       React Native + Expo
+disenos/                            Pantallas de referencia en HTML
+tsconfig.base.json                  Config de TypeScript compartida
+```
+- Las dependencias de desarrollo comunes (typescript, vitest, @types/node) van en la raíz.
+- `@domino/juego` exporta con la condición `"source"` → en desarrollo/tests se usa su `src/` directamente (tsx `--conditions=source`, `customConditions` en tsconfig, alias en `vitest.config.ts` del servidor). Al compilar se usa `dist/`.
 
 ### Progreso del paso 1
 - [x] Fichas (28), barajar (Fisher–Yates con `crypto.randomInt`), repartir por modo, `ModoJuego` y `ConfigPartida`.
@@ -55,18 +66,32 @@ Colores: fondo #0E1714, superficie #18261F, borde #2A3B33, verde mesa #1F5E46, d
 - [x] Turnos, pase, robo del pozo, dominada y tranque (`estado-mano.ts`, patrón reducer: `aplicarAccion(estado, jugador, accion)`). Tranque se detecta en cuanto nadie puede jugar ni robar.
 - [x] Vista por jugador (`vista.ts`): el servidor solo envía a cada cliente lo que puede ver.
 - [x] Conteo de puntos (`puntuacion.ts`) y partida completa hasta 200 (`partida.ts`).
-- [ ] Bot/IA para el modo "contra la IA".
-- **Siguiente gran paso:** servidor con Node + Socket.IO.
+- [ ] Bot/IA más listo para el modo "contra la IA".
 
-## Comandos
-- `npm test` – corre los tests una vez (Vitest).
-- `npm run test:watch` – tests en modo watch.
-- `npm run typecheck` – revisa los tipos (incluye los tests).
-- `npm run build` – compila a `dist/` (sin tests).
+### Progreso del paso 2 (servidor)
+- [x] Protocolo tipado (`apps/servidor/src/protocolo.ts`), validación con Zod (`esquemas.ts`), `GestorMesas` en memoria (`mesas.ts`), capa Socket.IO (`servidor.ts`).
+- [x] Mesas privadas con código de 6 caracteres; la partida empieza al llenarse; cada jugador recibe solo su vista; siguiente mano tras una pausa.
+- [ ] Reconexión (hoy el id del jugador es `socket.id`; al reconectar es otro jugador).
+- [ ] Tiempo límite por turno y bot que juega por el desconectado.
+- [ ] Cuentas de usuario + PostgreSQL (monedas, entradas, bote, comisión 10%).
+- [ ] Matchmaking (ranked, amistosas, mesas por ciudad).
+
+### Protocolo Socket.IO (resumen)
+- Conexión: `io(url, { auth: { nombre } })`.
+- App → servidor (con respuesta `{ ok: true, ... } | { ok: false, error }`): `mesa:crear`, `mesa:unirse`, `mesa:salir`, `juego:accion`.
+- Servidor → app: `mesa:actualizada` (InfoMesa), `partida:estado` (EstadoParaJugador, con `version`).
+
+## Comandos (desde la raíz)
+- `npm test` – tests de todos los paquetes (Vitest).
+- `npm run typecheck` – revisa los tipos de todos los paquetes.
+- `npm run build` – compila juego y servidor a `dist/`.
+- `npm run dev:servidor` – arranca el servidor en el puerto 3000 y se reinicia al guardar.
+- Un solo paquete: `npm test -w @domino/juego`, `npm run test:watch -w @domino/servidor`.
 
 ## Convenciones de código
 - Nombres en español para el dominio (ficha, mano, pozo, mesa, tranque).
 - Lógica pura: funciones sin efectos secundarios, que no mutan sus entradas. Así se puede testear y el servidor puede reutilizarla.
 - Toda aleatoriedad entra como parámetro (`Aleatorio`): en producción `crypto`, en tests un generador con semilla. Nunca `Math.random()` en la lógica del juego.
 - Los tests van al lado del código: `algo.ts` → `algo.test.ts`.
+- Servidor: TODO lo que llega del cliente se valida con Zod; la lógica vive en `@domino/juego` / `GestorMesas`, y `servidor.ts` solo conecta red ↔ lógica.
 - TypeScript estricto (`strict`, `noUncheckedIndexedAccess`). Imports con extensión `.js` (requisito de `nodenext`).

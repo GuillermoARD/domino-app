@@ -68,9 +68,9 @@ export const PUNTOS_PARA_GANAR_POR_DEFECTO = 200;
 
 /** Todo es opcional; en las reglas de puntos puedes cambiar solo una (ej. `{ bonoPase: 25 }`). */
 export interface OpcionesConfig {
-  readonly conRobo?: boolean;
-  readonly puntosParaGanar?: number;
-  readonly reglasPuntos?: Partial<ReglasPuntos>;
+  readonly conRobo?: boolean | undefined;
+  readonly puntosParaGanar?: number | undefined;
+  readonly reglasPuntos?: Partial<ReglasPuntos> | undefined;
 }
 
 /**
