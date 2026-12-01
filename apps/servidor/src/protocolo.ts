@@ -38,16 +38,31 @@ export interface DatosConexion {
 
 export interface InfoSesion {
   jugadorId: string;
-  nombre: string;
-  monedas: number;
+  usuario: UsuarioPublico;
   /** true si volvió a una mesa en la que ya estaba (se le había caído la conexión). */
   reconectado: boolean;
+}
+
+/** Entrar a la cola de una ciudad: el servidor te busca rivales y arma la mesa solo. */
+export interface DatosCola {
+  ciudad: string;
+  modo: ModoJuego;
+}
+
+/** Mesa de práctica contra la IA: gratis, sin apuesta y sin XP. */
+export interface DatosContraIA {
+  modo: ModoJuego;
+  conRobo?: boolean;
+  puntosParaGanar?: number;
 }
 
 export interface EventosCliente {
   'mesa:crear': (datos: DatosCrearMesa, responder: (r: Respuesta<{ codigo: string; asiento: number }>) => void) => void;
   'mesa:unirse': (datos: DatosUnirse, responder: (r: Respuesta<{ codigo: string; asiento: number }>) => void) => void;
   'mesa:salir': (responder: (r: Respuesta) => void) => void;
+  'mesa:contraIA': (datos: DatosContraIA, responder: (r: Respuesta<{ codigo: string }>) => void) => void;
+  'cola:entrar': (datos: DatosCola, responder: (r: Respuesta) => void) => void;
+  'cola:salir': (responder: (r: Respuesta) => void) => void;
   'juego:accion': (accion: Accion, responder: (r: Respuesta) => void) => void;
 }
 
@@ -59,6 +74,8 @@ export interface JugadorEnMesa {
   nombre: string;
   asiento: number;
   conectado: boolean;
+  /** Asiento de la IA (en mesas contra la IA). */
+  esBot: boolean;
 }
 
 export type EstadoMesa = 'esperando' | 'jugando' | 'terminada';
@@ -71,6 +88,19 @@ export interface InfoMesa {
   /** Un lugar por asiento; `null` si el asiento está libre. */
   asientos: (JugadorEnMesa | null)[];
   estado: EstadoMesa;
+  /** Nombre de la ciudad si es una mesa de emparejamiento automático; null si es privada o contra la IA. */
+  ciudad: string | null;
+  contraIA: boolean;
+}
+
+/** Mientras esperas en la cola de una ciudad. */
+export interface EstadoCola {
+  ciudad: string;
+  modo: ModoJuego;
+  /** Cuántos están esperando ahora (contándote). */
+  esperando: number;
+  /** Cuántos hacen falta para armar la mesa. */
+  necesarios: number;
 }
 
 /** Todo lo que un jugador necesita para dibujar la partida. Cada jugador recibe el SUYO. */
@@ -99,8 +129,10 @@ export interface EstadoParaJugador {
 export interface EventosServidor {
   /** Justo al conectar: la identidad del jugador. */
   'sesion:iniciada': (sesion: InfoSesion) => void;
-  /** Cambió tu saldo (entrada cobrada, premio, bono...). */
-  'cuenta:monedas': (monedas: number) => void;
+  /** Cambió tu cuenta: saldo (entrada, premio, bono...) o experiencia. */
+  'cuenta:actualizada': (usuario: UsuarioPublico) => void;
+  /** Tu lugar en la cola de una ciudad; null cuando sales de ella (o ya se armó tu mesa). */
+  'cola:estado': (estado: EstadoCola | null) => void;
   /** Alguien entró, salió o se desconectó. */
   'mesa:actualizada': (mesa: InfoMesa) => void;
   /** Cambió la partida (jugada, robo, pase, mano nueva...). */
@@ -123,6 +155,24 @@ export interface UsuarioPublico {
   id: number;
   nombre: string;
   monedas: number;
+  nivel: number;
+  xp: number;
+  /** XP donde empieza tu nivel y donde empieza el siguiente (para la barra de progreso). */
+  xpNivelActual: number;
+  xpSiguienteNivel: number;
+}
+
+export interface CiudadPublica {
+  id: string;
+  nombre: string;
+  entrada: number;
+  nivelMinimo: number;
+  descripcion: string;
+}
+
+/** GET /api/ciudades */
+export interface RespuestaCiudades {
+  ciudades: CiudadPublica[];
 }
 
 /** POST /api/registro y POST /api/login, con { nombre, contrasena }. */

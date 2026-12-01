@@ -79,12 +79,17 @@ export function ResultadoMano({ estado, onSalir }: { estado: EstadoParaJugador; 
             ),
           )}
 
-          {terminoPartida && estado.mesa.apuesta > 0 && usuario && (
+          {terminoPartida && !estado.mesa.contraIA && usuario && (
             <View style={estilos.saldo}>
               <Text style={estilos.sub}>
-                Bote de {estado.mesa.apuesta * estado.mesa.asientos.length} (la casa se queda el 10 %). Tu saldo:
+                {estado.mesa.apuesta > 0
+                  ? `Bote de ${estado.mesa.apuesta * estado.mesa.asientos.length} (la casa se queda el 10 %). Tu saldo:`
+                  : 'Tu saldo:'}
               </Text>
               <Monedas cantidad={usuario.monedas} grande />
+              <Text style={estilos.sub}>
+                Nivel {usuario.nivel} · {usuario.xp - usuario.xpNivelActual}/{usuario.xpSiguienteNivel - usuario.xpNivelActual} XP
+              </Text>
             </View>
           )}
 

@@ -30,7 +30,7 @@ describe('conexión', () => {
 
   it('al conectar recibe su sesión con su nombre y sus monedas', async () => {
     const ana = await conectar('Ana');
-    expect(ana.sesion).toMatchObject({ nombre: expect.stringMatching(/^Ana/), monedas: 1000, reconectado: false });
+    expect(ana.sesion).toMatchObject({ usuario: { nombre: expect.stringMatching(/^Ana/), monedas: 1000, nivel: 1 }, reconectado: false });
   });
 });
 
@@ -53,7 +53,7 @@ describe('mesas', () => {
     expect(ea.vista.miMano).toHaveLength(7);
     expect(eb.vista.miMano).toHaveLength(7);
     expect(ea.vista.miMano).not.toEqual(eb.vista.miMano);
-    expect(ea.mesa.asientos.map((a) => a?.nombre)).toEqual([ana.sesion.nombre, beto.sesion.nombre]);
+    expect(ea.mesa.asientos.map((a) => a?.nombre)).toEqual([ana.sesion.usuario.nombre, beto.sesion.usuario.nombre]);
     // El reloj de turno está corriendo (unos 20 s en el futuro).
     expect(ea.turnoVence).toBeGreaterThan(Date.now());
   });

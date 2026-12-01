@@ -13,14 +13,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { Accion } from '@domino/juego';
+import type { ModoJuego } from '@domino/juego';
 import type {
+  CiudadPublica,
+  DatosContraIA,
   DatosCrearMesa,
+  EstadoCola,
   EstadoParaJugador,
   EventosCliente,
   EventosServidor,
   InfoMesa,
   RespuestaAuth,
   RespuestaBono,
+  RespuestaCiudades,
   RespuestaYo,
   UsuarioPublico,
 } from '@domino/servidor/protocolo';
@@ -39,6 +44,12 @@ interface ValorConexion {
   cerrarSesion: () => Promise<void>;
   cobrarBono: (tipo: 'diario' | 'rescate') => Promise<void>;
   estadoConexion: EstadoConexion;
+  ciudades: CiudadPublica[];
+  /** Si estás esperando en la cola de una ciudad. */
+  cola: EstadoCola | null;
+  entrarCola: (ciudad: string, modo: ModoJuego) => Promise<void>;
+  salirCola: () => Promise<void>;
+  jugarContraIA: (datos: DatosContraIA) => Promise<void>;
   mesa: InfoMesa | null;
   partida: EstadoParaJugador | null;
   /** Último error para mostrar (se borra solo). */
@@ -61,6 +72,8 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<UsuarioPublico | null | undefined>(undefined);
   const [bonos, setBonos] = useState<RespuestaYo['bonos']>(SIN_BONOS);
   const [estadoConexion, setEstadoConexion] = useState<EstadoConexion>('conectando');
+  const [ciudades, setCiudades] = useState<CiudadPublica[]>([]);
+  const [cola, setCola] = useState<EstadoCola | null>(null);
   const [mesa, setMesa] = useState<InfoMesa | null>(null);
   const [partida, setPartida] = useState<EstadoParaJugador | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,9 +112,12 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  // 2. Con sesión, nos conectamos al tiempo real.
+  // 2. Con sesión, nos conectamos al tiempo real (y traemos la lista de ciudades).
   useEffect(() => {
     if (!token) return;
+    llamarApi<RespuestaCiudades>('/api/ciudades')
+      .then((r) => setCiudades(r.ciudades))
+      .catch(() => {});
 
     const socket: SocketJuego = io(urlServidor(), {
       transports: ['websocket'],
@@ -118,16 +134,18 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
     });
 
     socket.on('sesion:iniciada', (s) => {
-      setUsuario({ id: Number(s.jugadorId), nombre: s.nombre, monedas: s.monedas });
+      setUsuario(s.usuario);
+      setCola(null);
       if (!s.reconectado) {
         setMesa(null);
         setPartida(null);
       }
     });
-    socket.on('cuenta:monedas', (monedas) => {
-      setUsuario((u) => (u ? { ...u, monedas } : u));
+    socket.on('cuenta:actualizada', (u) => {
+      setUsuario(u);
       void refrescarBonos(token);
     });
+    socket.on('cola:estado', setCola);
     socket.on('mesa:actualizada', setMesa);
     // Solo aceptamos estados MÁS NUEVOS que el que tenemos (pueden llegar desordenados).
     socket.on('partida:estado', (recibido) => {
@@ -181,6 +199,7 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
     setUsuario(null);
     setMesa(null);
     setPartida(null);
+    setCola(null);
     setBonos(SIN_BONOS);
   }
 
@@ -220,6 +239,26 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
     return r.ok;
   }
 
+  async function entrarCola(ciudad: string, modo: ModoJuego): Promise<void> {
+    const s = socketListo();
+    if (!s) return;
+    const r = await s.emitWithAck('cola:entrar', { ciudad, modo });
+    if (!r.ok) setError(r.error);
+  }
+
+  async function salirCola(): Promise<void> {
+    const s = socketListo();
+    if (s) await s.emitWithAck('cola:salir');
+    setCola(null);
+  }
+
+  async function jugarContraIA(datos: DatosContraIA): Promise<void> {
+    const s = socketListo();
+    if (!s) return;
+    const r = await s.emitWithAck('mesa:contraIA', datos);
+    if (!r.ok) setError(r.error);
+  }
+
   async function salir(): Promise<void> {
     const s = socketListo();
     if (s) await s.emitWithAck('mesa:salir');
@@ -256,6 +295,11 @@ export function ConexionProvider({ children }: { children: ReactNode }) {
         cerrarSesion,
         cobrarBono,
         estadoConexion,
+        ciudades,
+        cola,
+        entrarCola,
+        salirCola,
+        jugarContraIA,
         mesa,
         partida,
         error,

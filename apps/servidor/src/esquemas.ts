@@ -29,6 +29,19 @@ export const esquemaCrearMesa = z.object({
   apuesta: z.number().int().min(0).max(REGLAS_MONEDAS.apuestaMaxima).optional(),
 });
 
+const esquemaModo = z.enum(['2v2', '1v1', 'pintintin']);
+
+export const esquemaCola = z.object({
+  ciudad: z.string().max(40),
+  modo: esquemaModo,
+});
+
+export const esquemaContraIA = z.object({
+  modo: esquemaModo,
+  conRobo: z.boolean().optional(),
+  puntosParaGanar: z.number().int().min(50).max(500).optional(),
+});
+
 export const esquemaUnirse = z.object({
   codigo: z
     .string()

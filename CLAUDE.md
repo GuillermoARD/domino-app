@@ -66,7 +66,7 @@ tsconfig.base.json                  Config de TypeScript compartida
 - [x] Turnos, pase, robo del pozo, dominada y tranque (`estado-mano.ts`, patrón reducer: `aplicarAccion(estado, jugador, accion)`). Tranque se detecta en cuanto nadie puede jugar ni robar.
 - [x] Vista por jugador (`vista.ts`): el servidor solo envía a cada cliente lo que puede ver.
 - [x] Conteo de puntos (`puntuacion.ts`) y partida completa hasta 200 (`partida.ts`).
-- [ ] Bot/IA más listo para el modo "contra la IA".
+- [x] Modo contra la IA (usa el mismo bot). Pendiente: niveles de dificultad.
 
 ### Progreso del paso 2 (servidor)
 - [x] Protocolo tipado (`apps/servidor/src/protocolo.ts`), validación con Zod (`esquemas.ts`), `GestorMesas` en memoria (`mesas.ts`), capa Socket.IO (`servidor.ts`).
@@ -96,7 +96,14 @@ tsconfig.base.json                  Config de TypeScript compartida
 - `http.ts` (Express 5): `POST /api/registro`, `POST /api/login`, `GET /api/yo`, `POST /api/bonos/diario`, `POST /api/bonos/rescate`, `GET /api/movimientos`, `GET /salud`. Errores: `{ error }` con 400/401/404/409/500. `ErrorParaUsuario` (errores.ts) = mensaje que se muestra tal cual.
 - Flujo de una mesa con apuesta: al unirse se revisa el saldo → al llenarse `unirse` devuelve `llena` y la mesa queda `empezando` → `banco.cobrarEntradas` → `gestor.empezar(codigo, partidaId)`. Al terminar, `huboCambio` → `pagarSiTermino` (una sola vez con `marcarPagada`) → `cuenta:monedas` a los ganadores.
 - Tests: `pruebas/bd.ts` (PGlite o `BD_PRUEBAS_URL` con un esquema nuevo por test), `pruebas/clientes.ts` (`servidorDePrueba`, `api`, `crearClientes` que registra cuentas). Postgres 16 está instalado en la sesión en la nube: `pg_ctlcluster 16 main start`.
-- **Pendiente:** límite de intentos de login (rate limiting), recuperar contraseña, comprar monedas (Google Play Billing, validación en el servidor), niveles/XP (Punta Cana pide nivel 20), mesas por ciudad y ranked.
+- **Pendiente:** límite de intentos de login (rate limiting), recuperar contraseña, comprar monedas (Google Play Billing, validación en el servidor), ranked (rango propio, parejas fijas contra parejas fijas).
+
+### Niveles, mesas por ciudad y contra la IA – `apps/servidor/src/progreso/`
+- `niveles.ts`: XP por partida en línea 20 (+30 si ganas). Subir del nivel n al n+1 cuesta 25×n (nivel 8 = 700 XP, nivel 20 = 4,750). El nivel NO se guarda: sale de `usuarios.xp` (migración 002). La XP se da en `banco.pagarPremio` (UPDATE ... FROM partida_jugadores).
+- `ciudades.ts`: Santiago (100, nivel 1), Santo Domingo (500, nivel 8), Punta Cana (2,500, nivel 20). Reglas fijas de las mesas de ciudad: `CONFIG_CIUDAD` en servidor.ts (sin robo, a 200) para que las colas no se dividan. **PREGUNTAR al dueño** si 1v1/pintintín de ciudad deben ser con robo.
+- `emparejamiento.ts`: `ColasEmparejamiento`, una cola por ciudad+modo, el primero que llega es el primero que juega; un jugador solo puede estar en una cola. Desconectarse o crear/unirse a otra mesa te saca de la cola.
+- Contra la IA: `gestor.crearMesaLlena([yo], modo, opciones, { contraIA: true })` llena los demás asientos con bots (`esBot`, nombres José, María, Kelvin...). Sin cobro, sin XP, sin fila en la BD. La IA "piensa" `msBot` (900 ms). Salir de una mesa contra la IA la borra.
+- Eventos nuevos: `cola:entrar`, `cola:salir`, `mesa:contraIA` (app → servidor); `cola:estado`, `cuenta:actualizada` (servidor → app, reemplaza a `cuenta:monedas`). `GET /api/ciudades`. `UsuarioPublico` trae nivel, xp, xpNivelActual y xpSiguienteNivel.
 
 ### Protocolo Socket.IO (resumen)
 - Conexión: `io(url, { auth: { token } })` con el JWT de la API. El servidor responde con `sesion:iniciada` ({ jugadorId, nombre, monedas, reconectado }) y avisa cambios de saldo con `cuenta:monedas`.

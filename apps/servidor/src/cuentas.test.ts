@@ -31,7 +31,7 @@ describe('API de cuentas', () => {
 
     const yo = await api<RespuestaYo>(servidor.url, '/api/yo', { token: login.datos.token });
     expect(yo.datos).toEqual({
-      usuario: { id: reg.datos.usuario.id, nombre: 'Guillermo', monedas: 1000 },
+      usuario: { id: reg.datos.usuario.id, nombre: 'Guillermo', monedas: 1000, nivel: 1, xp: 0, xpNivelActual: 0, xpSiguienteNivel: 25 },
       bonos: { bonoDiario: true, rescate: false },
     });
   });
@@ -60,7 +60,7 @@ describe('API de cuentas', () => {
 
   it('bono diario: se cobra una vez y avisa por el socket', async () => {
     const ana = await conectar('Ana');
-    const aviso = new Promise<number>((ok) => ana.once('cuenta:monedas', ok));
+    const aviso = new Promise<number>((ok) => ana.once('cuenta:actualizada', (u) => ok(u.monedas)));
     const r = await api<RespuestaBono>(servidor.url, '/api/bonos/diario', { metodo: 'POST', token: ana.token });
     expect(r).toEqual({ estado: 200, datos: { monedas: 1100 } });
     expect(await aviso).toBe(1100);
@@ -84,7 +84,7 @@ describe('monedas en las partidas', () => {
     for (const c of [ana, beto]) jugarSolo(c, errores);
 
     // Al llenarse la mesa, a los dos se les cobra la entrada.
-    const cobroAna = new Promise<number>((ok) => ana.once('cuenta:monedas', ok));
+    const cobroAna = new Promise<number>((ok) => ana.once('cuenta:actualizada', (u) => ok(u.monedas)));
     const finAna = esperarEstado(ana, (e) => e.ganador !== null);
     await armarMesa([ana, beto], { modo: '1v1', apuesta: 100, puntosParaGanar: 50 });
     expect(await cobroAna).toBe(900);
@@ -107,10 +107,10 @@ describe('monedas en las partidas', () => {
   it('si te desconectas y vuelves, recibes tu saldo actualizado', async () => {
     const { token } = await crearCuenta('Carla');
     const carla = await conectarConToken(token);
-    expect(carla.sesion.monedas).toBe(1000);
+    expect(carla.sesion.usuario.monedas).toBe(1000);
     carla.disconnect();
     await api(servidor.url, '/api/bonos/diario', { metodo: 'POST', token });
     const otraVez = await conectarConToken(token);
-    expect(otraVez.sesion.monedas).toBe(1100);
+    expect(otraVez.sesion.usuario.monedas).toBe(1100);
   });
 });

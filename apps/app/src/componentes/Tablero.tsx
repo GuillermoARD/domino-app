@@ -59,6 +59,7 @@ export function Tablero({ estado }: { estado: EstadoParaJugador }) {
 function Rival({ estado, asiento, cantidad, esCompanero }: { estado: EstadoParaJugador; asiento: number; cantidad: number; esCompanero: boolean }) {
   const enTurno = estado.vista.turno === asiento && !estado.vista.resultado;
   const conectado = estado.mesa.asientos[asiento]?.conectado ?? false;
+  const esBot = estado.mesa.asientos[asiento]?.esBot ?? false;
   const nombre = nombreJugador(estado, asiento);
   return (
     <View style={estilos.rival} accessibilityLabel={`${nombre}, ${cantidad} fichas${enTurno ? ', le toca' : ''}`}>
@@ -69,7 +70,7 @@ function Rival({ estado, asiento, cantidad, esCompanero }: { estado: EstadoParaJ
         {nombre}
         {esCompanero ? ' (pareja)' : ''}
       </Text>
-      {!conectado && <Text style={estilos.bot}>Juega el bot</Text>}
+      {esBot ? <Text style={estilos.bot}>IA</Text> : !conectado && <Text style={estilos.bot}>Juega el bot</Text>}
       <View style={estilos.dorsos}>
         {Array.from({ length: cantidad }, (_, i) => (
           <View key={i} style={estilos.dorso} />

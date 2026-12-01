@@ -13,6 +13,7 @@
 import type { ModoJuego } from '@domino/juego';
 import type { BaseDatos, Consultor } from '../bd/conexion.js';
 import { ErrorParaUsuario } from '../errores.js';
+import { REGLAS_XP } from '../progreso/niveles.js';
 import { REGLAS_MONEDAS, repartirBote } from './reglas.js';
 
 type Motivo = 'entrada' | 'premio' | 'bono_diario' | 'rescate' | 'reembolso';
@@ -61,11 +62,12 @@ export class Banco {
     modo: ModoJuego,
     apuesta: number,
     jugadores: readonly JugadorPartida[],
+    ciudad: string | null = null,
   ): Promise<{ partidaId: number; saldos: SaldoNuevo[] }> {
     return this.bd.transaccion(async (tx) => {
       const [p] = await tx.consultar<{ id: number }>(
-        `INSERT INTO partidas (codigo_mesa, modo, apuesta, bote) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [codigoMesa, modo, apuesta, apuesta * jugadores.length],
+        `INSERT INTO partidas (codigo_mesa, modo, apuesta, bote, ciudad) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [codigoMesa, modo, apuesta, apuesta * jugadores.length, ciudad],
       );
       const partidaId = p!.id;
       const saldos: SaldoNuevo[] = [];
@@ -88,6 +90,7 @@ export class Banco {
 
   /**
    * Al terminar: la casa se queda su comisión y el resto se reparte entre el equipo ganador.
+   * Además, todos ganan experiencia (los ganadores, un poco más).
    * Si se llama dos veces para la misma partida, la segunda no hace nada (no se paga doble).
    */
   async pagarPremio(partidaId: number, equipoGanador: number): Promise<SaldoNuevo[]> {
@@ -107,6 +110,14 @@ export class Banco {
         [partidaId, comision, equipoGanador],
       );
       if (cerrada.length === 0) return [];
+
+      // Experiencia para todos los de la partida, en una sola consulta (UPDATE ... FROM = UPDATE con JOIN).
+      await tx.consultar(
+        `UPDATE usuarios u SET xp = u.xp + $2 + CASE WHEN pj.equipo = $3 THEN $4 ELSE 0 END
+         FROM partida_jugadores pj
+         WHERE pj.partida_id = $1 AND pj.usuario_id = u.id`,
+        [partidaId, REGLAS_XP.porPartida, equipoGanador, REGLAS_XP.extraPorGanar],
+      );
 
       const saldos: SaldoNuevo[] = [];
       if (premioPorJugador > 0) {

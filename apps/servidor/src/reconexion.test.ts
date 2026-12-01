@@ -30,7 +30,7 @@ describe('reconexión', () => {
     const avisoBeto = esperarEstado(beto, (e) => e.mesa.asientos[0]?.conectado === false);
     ana.disconnect();
     // ...y Beto ve que Ana está desconectada.
-    expect((await avisoBeto).mesa.asientos[0]).toMatchObject({ nombre: ana.sesion.nombre, conectado: false });
+    expect((await avisoBeto).mesa.asientos[0]).toMatchObject({ nombre: ana.sesion.usuario.nombre, conectado: false });
 
     // Ana vuelve con el mismo token (una conexión NUEVA, con otro socket.id).
     const ana2 = await conectarConToken(ana.token);
@@ -54,7 +54,7 @@ describe('reconexión', () => {
 
     const aviso = new Promise((ok) => ana.once('mesa:actualizada', ok));
     beto.disconnect();
-    expect(await aviso).toMatchObject({ asientos: [{ nombre: ana.sesion.nombre }, null, null] });
+    expect(await aviso).toMatchObject({ asientos: [{ nombre: ana.sesion.usuario.nombre }, null, null] });
   });
 });
 
@@ -85,7 +85,7 @@ describe('reloj de turno y bot', () => {
 
     const r = await final;
     expect(errores).toEqual([]);
-    expect(r.mesa.asientos[2]).toMatchObject({ nombre: carla!.sesion.nombre, conectado: false });
+    expect(r.mesa.asientos[2]).toMatchObject({ nombre: carla!.sesion.usuario.nombre, conectado: false });
     expect(r.mesa.estado).toBe('terminada');
   }, 20_000);
 

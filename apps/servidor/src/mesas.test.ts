@@ -141,6 +141,6 @@ describe('GestorMesas', () => {
     gestor.empezar(codigo);
     gestor.salir('b');
     const info = gestor.infoMesa(gestor.mesaDe('a')!);
-    expect(info.asientos[1]).toEqual({ nombre: 'Beto', asiento: 1, conectado: false });
+    expect(info.asientos[1]).toEqual({ nombre: 'Beto', asiento: 1, conectado: false, esBot: false });
   });
 });

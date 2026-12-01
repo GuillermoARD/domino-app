@@ -18,12 +18,13 @@ Monorepo en TypeScript con tres partes que comparten tipos:
 - **Aleatoriedad segura e inyectable.** El barajado usa Web Crypto en producción y un generador con semilla en los tests.
 - **El dinero, en transacciones.** Cobrar la entrada a los 4 jugadores es una sola transacción de PostgreSQL: o pagan todos o no paga nadie. Cada movimiento queda en un libro contable (`movimientos`), la base de datos impide saldos negativos (`CHECK`) y las condiciones van dentro del `UPDATE`, así dos peticiones simultáneas no pueden cobrar un bono dos veces ni pagar un premio doble (hay tests de concurrencia contra Postgres real).
 - **Contraseñas con scrypt y sesiones con JWT.** Nunca se guarda una contraseña tal cual. El SQL siempre usa parámetros, así que no hay inyección SQL.
+- **Emparejamiento por colas.** Cada ciudad y modo tiene su cola: cuando hay suficientes jugadores, el servidor arma la mesa, cobra la entrada y reparte. Para jugar contra la IA, los asientos vacíos se llenan con el mismo bot que juega por los desconectados.
 - **Pensado para el celular.** Hay reconexión con token de sesión, y si un jugador se desconecta o se le acaba el tiempo, un bot juega por él usando solo lo que ese jugador podría ver.
 
 ## Tests
 
 ```bash
-npm test          # 159 tests: reglas, simulación de miles de manos, banco, API y servidor con clientes Socket.IO reales
+npm test          # 173 tests: reglas, simulación de miles de manos, banco, API y servidor con clientes Socket.IO reales
 # Por defecto la base de datos de los tests es PGlite (Postgres dentro de Node). Para usar un Postgres real:
 BD_PRUEBAS_URL=postgres://usuario:clave@localhost:5432/pruebas npm test -w @domino/servidor
 npm run typecheck # tipos de los tres paquetes
@@ -56,5 +57,6 @@ Si el celular no conecta con el servidor, revisa que el firewall de Windows perm
 - [x] Servidor: mesas privadas, reconexión y reloj de turno
 - [x] App: inicio, sala de espera y mesa jugable en línea
 - [x] Cuentas de usuario, monedas (entrada, bote, comisión del 10 %, bono diario y de rescate) con PostgreSQL
-- [ ] Ranked y matchmaking, mesas por ciudad, modo contra la IA
+- [x] Mesas por ciudad con emparejamiento automático y niveles (Santiago, Santo Domingo y Punta Cana), práctica contra la IA
+- [ ] Ranked (rango propio, parejas fijas), comprar monedas
 - [ ] Publicación en Play Store

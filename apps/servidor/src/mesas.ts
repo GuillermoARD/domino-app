@@ -42,7 +42,12 @@ export interface Jugador {
 
 interface Sentado extends Jugador {
   conectado: boolean;
+  /** Asiento de la IA: nunca se conecta, siempre juega el bot. */
+  esBot?: boolean;
 }
+
+/** Nombres de los rivales de la IA (como en el diseño). */
+const NOMBRES_BOTS = ['José', 'María', 'Kelvin', 'Yokasta'];
 
 interface Mesa {
   readonly codigo: string;
@@ -50,6 +55,9 @@ interface Mesa {
   readonly asientos: (Sentado | null)[];
   /** Monedas que paga cada jugador al empezar. */
   readonly apuesta: number;
+  /** Nombre de la ciudad (mesas de emparejamiento automático) o null. */
+  readonly ciudad: string | null;
+  readonly contraIA: boolean;
   partida: EstadoPartida | null;
   /**
    * true desde que la mesa se llena hasta que se cobran las entradas (es una operación
@@ -93,6 +101,8 @@ export class GestorMesas {
       config,
       asientos,
       apuesta,
+      ciudad: null,
+      contraIA: false,
       partida: null,
       empezando: false,
       partidaId: null,
@@ -102,6 +112,48 @@ export class GestorMesas {
     });
     this.mesaDeJugador.set(jugador.id, codigo);
     return { codigo, asiento: 0 };
+  }
+
+  /**
+   * Crea una mesa YA LLENA (queda `empezando`; falta cobrar y llamar a `empezar`).
+   * - Mesas de ciudad: todos los jugadores salen de la cola de emparejamiento.
+   * - Contra la IA: un jugador y el resto de asientos son bots.
+   */
+  crearMesaLlena(
+    jugadores: readonly Jugador[],
+    modo: ModoJuego,
+    opciones: OpcionesConfig,
+    extra: { apuesta?: number; ciudad?: string | null; contraIA?: boolean } = {},
+  ): string {
+    for (const j of jugadores) this.exigirQueNoEsteEnMesa(j.id);
+    const config = crearConfig(modo, opciones);
+    const total = REGLAS_MODO[modo].jugadores;
+    const contraIA = extra.contraIA ?? false;
+    if (!contraIA && jugadores.length !== total) throw new Error(`Hacen falta ${total} jugadores.`);
+
+    const asientos: (Sentado | null)[] = Array.from({ length: total }, (_, i) => {
+      const j = jugadores[i];
+      if (j) return { ...j, conectado: true };
+      return { id: `bot-${i}`, nombre: NOMBRES_BOTS[i - 1] ?? `Bot ${i}`, conectado: false, esBot: true };
+    });
+
+    const codigo = this.codigoNuevo();
+    this.mesas.set(codigo, {
+      codigo,
+      config,
+      asientos,
+      apuesta: extra.apuesta ?? 0,
+      ciudad: extra.ciudad ?? null,
+      contraIA,
+      partida: null,
+      empezando: true,
+      partidaId: null,
+      pagada: false,
+      version: 0,
+      turnoVence: null,
+    });
+    for (const j of jugadores) this.mesaDeJugador.set(j.id, codigo);
+    return codigo;
   }
 
   /**
@@ -145,7 +197,7 @@ export class GestorMesas {
   /** Para cobrar las entradas: quién está sentado, en qué asiento y equipo. */
   jugadoresSentados(mesa: Mesa): { id: string; nombre: string; asiento: number; equipo: number }[] {
     return mesa.asientos.flatMap((s, asiento) =>
-      s ? [{ id: s.id, nombre: s.nombre, asiento, equipo: equipoDe(mesa.config.modo, asiento) }] : [],
+      s && !s.esBot ? [{ id: s.id, nombre: s.nombre, asiento, equipo: equipoDe(mesa.config.modo, asiento) }] : [],
     );
   }
 
@@ -167,6 +219,12 @@ export class GestorMesas {
     const mesa = this.mesaDe(jugadorId);
     if (!mesa) return null;
     this.mesaDeJugador.delete(jugadorId);
+
+    // Contra la IA no hay nada en juego: si te vas, la mesa se borra.
+    if (mesa.contraIA) {
+      this.borrarMesa(mesa);
+      return null;
+    }
 
     const asiento = this.asientoDe(mesa, jugadorId);
     if (!mesa.partida && !mesa.empezando) {
@@ -233,11 +291,11 @@ export class GestorMesas {
   }
 
   /** De quién es el turno ahora, o null si no se está jugando una mano. */
-  turno(codigo: string): { asiento: number; conectado: boolean } | null {
+  turno(codigo: string): { asiento: number; conectado: boolean; esBot: boolean } | null {
     const mano = this.mesas.get(codigo)?.partida?.mano;
     if (!mano || mano.resultado) return null;
     const sentado = this.mesas.get(codigo)!.asientos[mano.turno];
-    return { asiento: mano.turno, conectado: sentado?.conectado ?? false };
+    return { asiento: mano.turno, conectado: sentado?.conectado ?? false, esBot: sentado?.esBot ?? false };
   }
 
   /** El bot juega por el jugador de turno (se acabó su tiempo o está desconectado). */
@@ -292,9 +350,11 @@ export class GestorMesas {
       config: mesa.config,
       apuesta: mesa.apuesta,
       asientos: mesa.asientos.map((s, asiento) =>
-        s ? { nombre: s.nombre, asiento, conectado: s.conectado } : null,
+        s ? { nombre: s.nombre, asiento, conectado: s.conectado, esBot: s.esBot ?? false } : null,
       ),
       estado: estadoDe(mesa),
+      ciudad: mesa.ciudad,
+      contraIA: mesa.contraIA,
     };
   }
 

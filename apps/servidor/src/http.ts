@@ -10,18 +10,19 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { ZodError } from 'zod';
 import type { BaseDatos } from './bd/conexion.js';
 import type { Firmador } from './cuentas/tokens.js';
-import { buscarUsuario, iniciarSesion, registrar } from './cuentas/usuarios.js';
+import { buscarUsuario, iniciarSesion, registrar, usuarioPublico } from './cuentas/usuarios.js';
 import { ErrorParaUsuario } from './errores.js';
 import { esquemaCredenciales, mensajeDeError } from './esquemas.js';
 import type { Banco } from './monedas/banco.js';
-import type { ErrorApi, RespuestaAuth, RespuestaBono, RespuestaYo } from './protocolo.js';
+import { CIUDADES } from './progreso/ciudades.js';
+import type { ErrorApi, RespuestaAuth, RespuestaBono, RespuestaCiudades, RespuestaYo } from './protocolo.js';
 
 export interface DependenciasHttp {
   bd: BaseDatos;
   banco: Banco;
   firmador: Firmador;
-  /** Para avisar por Socket.IO cuando cambia el saldo (ej. al cobrar un bono). */
-  avisarMonedas: (usuarioId: number, monedas: number) => void;
+  /** Para avisar por Socket.IO cuando cambia la cuenta (ej. al cobrar un bono). */
+  avisarCuenta: (usuarioId: number) => void;
   /** ¿Está sentado en una mesa ahora mismo? */
   estaEnMesa: (usuarioId: number) => boolean;
 }
@@ -62,32 +63,36 @@ export function crearApiHttp(dep: DependenciasHttp): express.Express {
   app.post('/api/registro', async (req, res) => {
     const { nombre, contrasena } = esquemaCredenciales.parse(req.body);
     const usuario = await registrar(dep.bd, nombre, contrasena);
-    res.status(201).json({ token: await dep.firmador.firmar(usuario.id), usuario } satisfies RespuestaAuth);
+    res.status(201).json({ token: await dep.firmador.firmar(usuario.id), usuario: usuarioPublico(usuario) } satisfies RespuestaAuth);
   });
 
   app.post('/api/login', async (req, res) => {
     const { nombre, contrasena } = esquemaCredenciales.parse(req.body);
     const usuario = await iniciarSesion(dep.bd, nombre, contrasena);
-    res.json({ token: await dep.firmador.firmar(usuario.id), usuario } satisfies RespuestaAuth);
+    res.json({ token: await dep.firmador.firmar(usuario.id), usuario: usuarioPublico(usuario) } satisfies RespuestaAuth);
   });
 
   app.get('/api/yo', conSesion, async (_req, res: Response<RespuestaYo | ErrorApi, ConSesion>) => {
     const usuario = await buscarUsuario(dep.bd, res.locals.usuarioId);
     if (!usuario) throw new ErrorParaUsuario('Esa cuenta ya no existe.', 401);
-    res.json({ usuario, bonos: await dep.banco.bonosDisponibles(usuario.id) });
+    res.json({ usuario: usuarioPublico(usuario), bonos: await dep.banco.bonosDisponibles(usuario.id) });
   });
 
   app.post('/api/bonos/diario', conSesion, async (_req, res: Response<RespuestaBono, ConSesion>) => {
     const monedas = await dep.banco.cobrarBonoDiario(res.locals.usuarioId);
-    dep.avisarMonedas(res.locals.usuarioId, monedas);
+    dep.avisarCuenta(res.locals.usuarioId);
     res.json({ monedas });
   });
 
   app.post('/api/bonos/rescate', conSesion, async (_req, res: Response<RespuestaBono, ConSesion>) => {
     if (dep.estaEnMesa(res.locals.usuarioId)) throw new ErrorParaUsuario('Termina tu partida antes de pedir el rescate.', 409);
     const monedas = await dep.banco.cobrarRescate(res.locals.usuarioId);
-    dep.avisarMonedas(res.locals.usuarioId, monedas);
+    dep.avisarCuenta(res.locals.usuarioId);
     res.json({ monedas });
+  });
+
+  app.get('/api/ciudades', (_req, res) => {
+    res.json({ ciudades: [...CIUDADES] } satisfies RespuestaCiudades);
   });
 
   app.get('/api/movimientos', conSesion, async (_req, res: Response<unknown, ConSesion>) => {

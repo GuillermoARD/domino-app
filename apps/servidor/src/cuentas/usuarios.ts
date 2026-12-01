@@ -6,15 +6,23 @@
 import type { BaseDatos, Consultor } from '../bd/conexion.js';
 import { ErrorParaUsuario } from '../errores.js';
 import { REGLAS_MONEDAS } from '../monedas/reglas.js';
+import { progresoDesdeXp } from '../progreso/niveles.js';
+import type { UsuarioPublico } from '../protocolo.js';
 import { hashearContrasena, verificarContrasena } from './contrasenas.js';
 
 export interface Usuario {
   id: number;
   nombre: string;
   monedas: number;
+  xp: number;
 }
 
-const COLUMNAS = 'id, nombre, monedas';
+const COLUMNAS = 'id, nombre, monedas, xp';
+
+/** Lo que se le manda a la app: la fila de la base de datos + el nivel calculado. */
+export function usuarioPublico(u: Usuario): UsuarioPublico {
+  return { id: u.id, nombre: u.nombre, monedas: u.monedas, ...progresoDesdeXp(u.xp) };
+}
 
 export async function registrar(bd: BaseDatos, nombre: string, contrasena: string): Promise<Usuario> {
   const hash = await hashearContrasena(contrasena);
@@ -48,7 +56,7 @@ export async function iniciarSesion(bd: Consultor, nombre: string, contrasena: s
   if (!fila || !(await verificarContrasena(contrasena, fila.hash_contrasena))) {
     throw new ErrorParaUsuario('Usuario o contraseña incorrectos.', 401);
   }
-  return { id: fila.id, nombre: fila.nombre, monedas: fila.monedas };
+  return { id: fila.id, nombre: fila.nombre, monedas: fila.monedas, xp: fila.xp };
 }
 
 export async function buscarUsuario(bd: Consultor, id: number): Promise<Usuario | null> {

@@ -60,6 +60,14 @@ const MIGRACIONES: readonly { nombre: string; sql: string }[] = [
       CREATE INDEX movimientos_por_usuario ON movimientos (usuario_id, creado_en DESC);
     `,
   },
+  {
+    nombre: '002_experiencia',
+    sql: /* sql */ `
+      -- Experiencia acumulada: el nivel se calcula a partir de ella (no se guarda).
+      ALTER TABLE usuarios ADD COLUMN xp INTEGER NOT NULL DEFAULT 0 CHECK (xp >= 0);
+      ALTER TABLE partidas ADD COLUMN ciudad TEXT;
+    `,
+  },
 ];
 
 export async function migrar(bd: BaseDatos): Promise<string[]> {

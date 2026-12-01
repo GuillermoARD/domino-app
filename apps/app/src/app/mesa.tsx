@@ -118,8 +118,13 @@ function Partida({ estado, onSalir }: { estado: EstadoParaJugador; onSalir: () =
           : `No llevas: pasa${reloj}`
       : `Juega ${nombreJugador(estado, vista.turno)}${reloj}`;
 
+  const tipoMesa = estado.mesa.ciudad ?? (estado.mesa.contraIA ? 'Práctica contra la IA' : 'Mesa privada');
+
   return (
     <ScrollView contentContainerStyle={estilos.contenido}>
+      <Text style={[estilos.ayuda, { textAlign: 'center' }]}>
+        {tipoMesa} · {NOMBRE_MODO[estado.mesa.config.modo]}
+      </Text>
       <View style={estilos.cabecera}>
         <Pressable
           onPress={() => (estado.ganador === null ? setConfirmarSalida(true) : onSalir())}
@@ -147,7 +152,11 @@ function Partida({ estado, onSalir }: { estado: EstadoParaJugador; onSalir: () =
 
       {confirmarSalida && (
         <View style={estilos.confirmar}>
-          <Text style={estilos.confirmarTexto}>¿Abandonar la partida? El bot jugará por ti hasta el final y no podrás volver.</Text>
+          <Text style={estilos.confirmarTexto}>
+            {estado.mesa.contraIA
+              ? '¿Salir de la práctica?'
+              : '¿Abandonar la partida? El bot jugará por ti hasta el final y no podrás volver.'}
+          </Text>
           <View style={estilos.filaBotones}>
             <Boton texto="Seguir jugando" flexible onPress={() => setConfirmarSalida(false)} />
             <Boton texto="Abandonar" variante="secundario" flexible onPress={onSalir} />

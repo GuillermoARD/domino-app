@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ModoJuego } from '@domino/juego';
+import type { UsuarioPublico } from '@domino/servidor/protocolo';
 import { Boton } from '../componentes/Boton';
 import { Ficha } from '../componentes/Ficha';
 import { Monedas } from '../componentes/Monedas';
@@ -21,6 +22,8 @@ const MODOS = [
   { valor: '1v1', texto: '1 vs 1' },
   { valor: 'pintintin', texto: 'Pintintín' },
 ] as const;
+
+const NOMBRE_MODO = { '2v2': '2 vs 2', '1v1': '1 vs 1', pintintin: 'Pintintín' } as const;
 
 const PUNTOS = [
   { valor: 100, texto: 'A 100' },
@@ -121,16 +124,32 @@ function Acceso() {
 }
 
 function Lobby() {
-  const { usuario, bonos, cobrarBono, cerrarSesion, estadoConexion, crearMesa, unirse, error } = useConexion();
+  const {
+    usuario,
+    bonos,
+    cobrarBono,
+    cerrarSesion,
+    estadoConexion,
+    ciudades,
+    cola,
+    entrarCola,
+    salirCola,
+    jugarContraIA,
+    crearMesa,
+    unirse,
+    error,
+  } = useConexion();
   const [modo, setModo] = useState<ModoJuego>('2v2');
   const [conRobo, setConRobo] = useState(false);
   const [puntos, setPuntos] = useState<100 | 200>(200);
   const [apuesta, setApuesta] = useState<number>(100);
   const [codigo, setCodigo] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const conectado = estadoConexion === 'conectado';
   if (!usuario) return null;
+  const conectado = estadoConexion === 'conectado';
+  const libre = conectado && !ocupado && !cola; // mientras buscas mesa, no se puede hacer otra cosa
   const alcanza = usuario.monedas >= apuesta;
+  const jugadores = { '2v2': 4, '1v1': 2, pintintin: 3 }[modo];
 
   async function conCarga(fn: () => Promise<unknown>) {
     setOcupado(true);
@@ -155,11 +174,12 @@ function Lobby() {
             <Monedas cantidad={usuario.monedas} grande />
           </View>
         </View>
+        <BarraNivel usuario={usuario} />
 
         {error && <Text style={estilos.error}>{error}</Text>}
 
         {(bonos.bonoDiario || bonos.rescate) && (
-          <View style={[estilos.tarjeta, estilos.tarjetaBono]}>
+          <View style={[estilos.tarjeta, estilos.tarjetaDorada]}>
             <Text style={estilos.tituloTarjeta}>{bonos.rescate ? '¿Te quedaste sin monedas?' : 'Bono diario'}</Text>
             <Text style={estilos.ayuda}>
               {bonos.rescate ? 'Te regalamos 300 para que sigas jugando.' : 'Pasa cada día a buscar tus 100 monedas.'}
@@ -171,9 +191,25 @@ function Lobby() {
           </View>
         )}
 
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.tituloTarjeta}>Crear mesa privada</Text>
-          <Text style={estilos.ayuda}>Te damos un código para que tus panas se unan.</Text>
+        {cola && (
+          <View style={[estilos.tarjeta, estilos.tarjetaDorada]} accessibilityLiveRegion="polite">
+            <View style={estilos.fila}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={estilos.tituloTarjeta}>
+                  Buscando mesa en {ciudades.find((c) => c.id === cola.ciudad)?.nombre ?? cola.ciudad}…
+                </Text>
+                <Text style={estilos.ayuda}>
+                  {NOMBRE_MODO[cola.modo]} · {cola.esperando} de {cola.necesarios} jugadores
+                </Text>
+              </View>
+              <ActivityIndicator color={colores.oro} />
+            </View>
+            <Boton texto="Cancelar" variante="secundario" onPress={() => void salirCola()} />
+          </View>
+        )}
+
+        <View style={{ gap: 10 }}>
+          <Text style={estilos.seccion}>¿Cómo quieres jugar?</Text>
           <Segmentado
             opciones={MODOS}
             valor={modo}
@@ -182,6 +218,54 @@ function Lobby() {
               if (m === '2v2') setConRobo(false);
             }}
           />
+        </View>
+
+        <Text style={estilos.seccion}>Mesas por ciudad</Text>
+        {ciudades.map((c) => {
+          const bloqueada = usuario.nivel < c.nivelMinimo;
+          const bote = c.entrada * jugadores;
+          const premio = bote - Math.floor(bote * 0.1);
+          return (
+            <View key={c.id} style={[estilos.tarjeta, estilos.ciudad, bloqueada && { opacity: 0.55 }]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={estilos.tituloTarjeta}>{c.nombre}</Text>
+                <Text style={estilos.ayuda}>{bloqueada ? `Se desbloquea en el nivel ${c.nivelMinimo}` : c.descripcion}</Text>
+                <View style={[estilos.fila, { justifyContent: 'flex-start', gap: 14, marginTop: 6 }]}>
+                  <View>
+                    <Text style={estilos.mini}>Entrada</Text>
+                    <Monedas cantidad={c.entrada} />
+                  </View>
+                  <View>
+                    <Text style={estilos.mini}>Premio{modo === '2v2' ? ' (pareja)' : ''}</Text>
+                    <Monedas cantidad={premio} />
+                  </View>
+                </View>
+              </View>
+              <Boton
+                texto={bloqueada ? `Nivel ${c.nivelMinimo}` : 'Buscar'}
+                disabled={bloqueada || !libre || usuario.monedas < c.entrada}
+                onPress={() => void conCarga(() => entrarCola(c.id, modo))}
+              />
+            </View>
+          );
+        })}
+
+        <View style={estilosIA.ia}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={estilos.tituloTarjeta}>Practicar contra la IA</Text>
+            <Text style={estilos.ayuda}>Gratis, sin apuestas. Partida a 100.</Text>
+          </View>
+          <Boton
+            texto="Jugar"
+            variante="claro"
+            disabled={!libre}
+            onPress={() => void conCarga(() => jugarContraIA({ modo, conRobo, puntosParaGanar: 100 }))}
+          />
+        </View>
+
+        <View style={estilos.tarjeta}>
+          <Text style={estilos.tituloTarjeta}>Mesa privada ({NOMBRE_MODO[modo]})</Text>
+          <Text style={estilos.ayuda}>Te damos un código para que tus panas se unan.</Text>
           <View style={estilos.fila}>
             <Text style={[estilos.etiqueta, modo === '2v2' && { opacity: 0.4 }]}>
               Con robo {modo === '2v2' ? '(no aplica en 2 vs 2)' : ''}
@@ -205,13 +289,11 @@ function Lobby() {
           )}
           <Boton
             texto="Crear mesa"
-            disabled={!conectado || ocupado || !alcanza}
+            disabled={!libre || !alcanza}
             onPress={() => void conCarga(() => crearMesa({ modo, conRobo, puntosParaGanar: puntos, apuesta }))}
           />
-        </View>
-
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.tituloTarjeta}>Unirse con código</Text>
+          <View style={estilos.separador} />
+          <Text style={estilos.etiqueta}>¿Te pasaron un código?</Text>
           <TextInput
             value={codigo}
             onChangeText={(t) => setCodigo(t.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
@@ -226,17 +308,34 @@ function Lobby() {
           <Boton
             texto="Unirme"
             variante="secundario"
-            disabled={!conectado || ocupado || codigo.length !== 6}
+            disabled={!libre || codigo.length !== 6}
             onPress={() => void conCarga(() => unirse(codigo))}
           />
         </View>
 
-        <Text style={estilos.nota}>Ranked, mesas por ciudad y partidas contra la IA vienen pronto.</Text>
         <Pressable onPress={() => void cerrarSesion()} accessibilityRole="button" style={{ alignSelf: 'center', padding: 12 }}>
           <Text style={[estilos.ayuda, { textDecorationLine: 'underline' }]}>Cerrar sesión</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Nivel y barra de experiencia hasta el siguiente. */
+function BarraNivel({ usuario }: { usuario: UsuarioPublico }) {
+  const total = usuario.xpSiguienteNivel - usuario.xpNivelActual;
+  const hecho = usuario.xp - usuario.xpNivelActual;
+  const porcentaje = total > 0 ? Math.min(100, (hecho / total) * 100) : 0;
+  return (
+    <View style={estilos.nivel} accessibilityLabel={`Nivel ${usuario.nivel}, ${hecho} de ${total} XP para el siguiente`}>
+      <Text style={estilos.nivelNumero}>Nivel {usuario.nivel}</Text>
+      <View style={estilos.barra}>
+        <View style={[estilos.barraRelleno, { width: `${porcentaje}%` }]} />
+      </View>
+      <Text style={estilos.mini}>
+        {hecho}/{total} XP
+      </Text>
+    </View>
   );
 }
 
@@ -262,7 +361,15 @@ const estilos = StyleSheet.create({
   saludo: { fontFamily: fuentes.titulo, fontSize: 28, color: colores.texto, letterSpacing: -0.6 },
   saldo: { backgroundColor: colores.superficie, borderWidth: 1, borderColor: colores.borde, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
   tarjeta: { backgroundColor: colores.superficie, borderRadius: 18, borderWidth: 1, borderColor: colores.borde, padding: 16, gap: 12 },
-  tarjetaBono: { borderColor: colores.oro },
+  tarjetaDorada: { borderColor: colores.oro },
+  ciudad: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  seccion: { fontFamily: fuentes.titulo, fontSize: 20, color: colores.texto, letterSpacing: -0.3, marginTop: 4 },
+  mini: { fontFamily: fuentes.texto, fontSize: 12, color: colores.texto2 },
+  separador: { height: 1, backgroundColor: colores.borde, marginVertical: 4 },
+  nivel: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -6 },
+  nivelNumero: { fontFamily: fuentes.negrita, fontSize: 14, color: colores.oro },
+  barra: { flex: 1, height: 8, borderRadius: 4, backgroundColor: colores.superficie, overflow: 'hidden' },
+  barraRelleno: { height: '100%', backgroundColor: colores.oro, borderRadius: 4 },
   tituloTarjeta: { fontFamily: fuentes.negrita, fontSize: 18, color: colores.texto },
   ayuda: { fontFamily: fuentes.texto, fontSize: 14, color: colores.texto2 },
   etiqueta: { fontFamily: fuentes.media, fontSize: 15, color: colores.texto },
@@ -289,4 +396,17 @@ const estilos = StyleSheet.create({
     fontSize: 14,
   },
   nota: { fontFamily: fuentes.texto, fontSize: 13, color: colores.texto2, textAlign: 'center' },
+});
+
+const estilosIA = StyleSheet.create({
+  ia: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colores.pano,
+    borderRadius: 18,
+    borderWidth: 4,
+    borderColor: colores.madera,
+    padding: 16,
+  },
 });

@@ -16,15 +16,26 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Server, type Socket } from 'socket.io';
 import { ZodError } from 'zod';
-import { JugadaInvalida, type Aleatorio } from '@domino/juego';
+import { JugadaInvalida, REGLAS_MODO, type Aleatorio, type ModoJuego } from '@domino/juego';
 import type { BaseDatos } from './bd/conexion.js';
 import type { Firmador } from './cuentas/tokens.js';
-import { buscarUsuario } from './cuentas/usuarios.js';
+import { buscarUsuario, usuarioPublico } from './cuentas/usuarios.js';
 import { ErrorParaUsuario } from './errores.js';
-import { esquemaAccion, esquemaConexion, esquemaCrearMesa, esquemaUnirse, mensajeDeError } from './esquemas.js';
+import {
+  esquemaAccion,
+  esquemaCola,
+  esquemaConexion,
+  esquemaContraIA,
+  esquemaCrearMesa,
+  esquemaUnirse,
+  mensajeDeError,
+} from './esquemas.js';
 import { crearApiHttp } from './http.js';
 import { ErrorMesa, GestorMesas } from './mesas.js';
 import { Banco } from './monedas/banco.js';
+import { buscarCiudad } from './progreso/ciudades.js';
+import { ColasEmparejamiento, type EnCola } from './progreso/emparejamiento.js';
+import { nivelDesdeXp } from './progreso/niveles.js';
 import type { DatosSocket, EventosCliente, EventosServidor, Respuesta } from './protocolo.js';
 
 export interface OpcionesServidor {
@@ -38,6 +49,8 @@ export interface OpcionesServidor {
   msPorTurno?: number;
   /** Cuánto "piensa" el bot cuando juega por alguien desconectado. */
   msBotDesconectado?: number;
+  /** Cuánto "piensa" la IA en las mesas de práctica. */
+  msBot?: number;
   aleatorio?: Aleatorio;
 }
 
@@ -48,27 +61,47 @@ export interface ServidorEnMarcha {
   cerrar: () => Promise<void>;
 }
 
+/** Reglas de las mesas por ciudad (todas iguales para que las colas no se dividan). */
+const CONFIG_CIUDAD = { conRobo: false, puntosParaGanar: 200 } as const;
+
 type SocketJuego = Socket<EventosCliente, EventosServidor, Record<string, never>, DatosSocket>;
 
 /** Sala privada de un jugador: todas sus conexiones (si tiene la app abierta dos veces) están aquí. */
 const salaJugador = (usuarioId: number | string) => `jugador:${usuarioId}`;
 
 export async function iniciarServidor(opciones: OpcionesServidor): Promise<ServidorEnMarcha> {
-  const { bd, firmador, puerto = 3000, msEntreManos = 4000, msPorTurno = 20_000, msBotDesconectado = 1500, aleatorio } = opciones;
+  const {
+    bd,
+    firmador,
+    puerto = 3000,
+    msEntreManos = 4000,
+    msPorTurno = 20_000,
+    msBotDesconectado = 1500,
+    msBot = 900,
+    aleatorio,
+  } = opciones;
 
   const gestor = new GestorMesas(aleatorio);
   const banco = new Banco(bd);
+  const colas = new ColasEmparejamiento();
   const relojes = new Map<string, NodeJS.Timeout>();
   /** Cuántas conexiones abiertas tiene cada jugador. Solo se "desconecta" al llegar a 0. */
   const conexiones = new Map<number, number>();
 
-  const avisarMonedas = (usuarioId: number, monedas: number) => io.to(salaJugador(usuarioId)).emit('cuenta:monedas', monedas);
+  /** Manda al jugador su cuenta actualizada (monedas, nivel...). */
+  function avisarCuenta(usuarioId: number): void {
+    buscarUsuario(bd, usuarioId)
+      .then((u) => {
+        if (u) io.to(salaJugador(usuarioId)).emit('cuenta:actualizada', usuarioPublico(u));
+      })
+      .catch((e: unknown) => console.error('No se pudo leer la cuenta:', e));
+  }
 
   const app = crearApiHttp({
     bd,
     banco,
     firmador,
-    avisarMonedas,
+    avisarCuenta,
     estaEnMesa: (usuarioId) => gestor.mesaDe(String(usuarioId)) !== null,
   });
   const http = createServer(app);
@@ -116,9 +149,9 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
     if (!mesa) return;
     const jugadores = gestor.jugadoresSentados(mesa).map((j) => ({ ...j, usuarioId: Number(j.id) }));
     try {
-      const { partidaId, saldos } = await banco.cobrarEntradas(codigo, mesa.config.modo, mesa.apuesta, jugadores);
+      const { partidaId } = await banco.cobrarEntradas(codigo, mesa.config.modo, mesa.apuesta, jugadores, mesa.ciudad);
       gestor.empezar(codigo, partidaId);
-      for (const s of saldos) avisarMonedas(s.usuarioId, s.monedas);
+      if (mesa.apuesta > 0) for (const j of jugadores) avisarCuenta(j.usuarioId);
     } catch (e) {
       gestor.cancelarInicio(codigo);
       throw e;
@@ -129,11 +162,13 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
     const mesa = gestor.buscar(codigo);
     // marcarPagada devuelve true una sola vez: imposible pagar dos veces.
     if (!mesa?.partida || mesa.partida.ganador === null || !gestor.marcarPagada(codigo)) return;
-    if (mesa.partidaId === null) return;
+    if (mesa.partidaId === null) return; // contra la IA: no hay nada que pagar
+    const jugadores = gestor.jugadoresSentados(mesa);
     banco
       .pagarPremio(mesa.partidaId, mesa.partida.ganador)
-      .then((saldos) => {
-        for (const s of saldos) avisarMonedas(s.usuarioId, s.monedas);
+      .then(() => {
+        // Todos ganaron experiencia, y los ganadores además monedas.
+        for (const j of jugadores) avisarCuenta(Number(j.id));
       })
       .catch((e: unknown) => console.error(`No se pudo pagar el premio de la mesa ${codigo}:`, e));
   }
@@ -142,6 +177,46 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
     if (apuesta > 0 && (await banco.saldo(usuarioId)) < apuesta) {
       throw new ErrorParaUsuario(`Necesitas ${apuesta} monedas para entrar a esta mesa.`, 409);
     }
+  }
+
+  /** Avisa a todos los que esperan en una cola cuántos son. */
+  function avisarCola(ciudad: string, modo: ModoJuego): void {
+    const esperando = colas.esperando(ciudad, modo);
+    for (const j of esperando) {
+      io.to(salaJugador(j.id)).emit('cola:estado', {
+        ciudad,
+        modo,
+        esperando: esperando.length,
+        necesarios: REGLAS_MODO[modo].jugadores,
+      });
+    }
+  }
+
+  /** Saca a alguien de la cola (si estaba) y avisa a los que siguen esperando. */
+  function sacarDeCola(jugadorId: string): void {
+    const donde = colas.salir(jugadorId);
+    if (!donde) return;
+    io.to(salaJugador(jugadorId)).emit('cola:estado', null);
+    avisarCola(donde.ciudad, donde.modo);
+  }
+
+  /** Se juntaron suficientes jugadores en una cola: mesa, cobro y a jugar. */
+  async function armarMesaDeCiudad(grupo: readonly EnCola[], ciudadId: string, modo: ModoJuego): Promise<void> {
+    const ciudad = buscarCiudad(ciudadId)!;
+    for (const j of grupo) io.to(salaJugador(j.id)).emit('cola:estado', null);
+    const codigo = gestor.crearMesaLlena(grupo, modo, CONFIG_CIUDAD, { apuesta: ciudad.entrada, ciudad: ciudad.nombre });
+    for (const j of grupo) io.in(salaJugador(j.id)).socketsJoin(codigo);
+    try {
+      await empezarPartida(codigo);
+    } catch (e) {
+      // Raro (el saldo se revisó al entrar a la cola): deshacemos la mesa.
+      for (const j of grupo) {
+        gestor.salir(j.id);
+        io.in(salaJugador(j.id)).socketsLeave(codigo);
+      }
+      throw e;
+    }
+    huboCambio(codigo);
   }
 
   function programarReloj(codigo: string): void {
@@ -165,7 +240,7 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
 
     const turno = gestor.turno(codigo);
     if (!turno) return;
-    const espera = turno.conectado ? msPorTurno : msBotDesconectado;
+    const espera = turno.esBot ? msBot : turno.conectado ? msPorTurno : msBotDesconectado;
     // Solo mostramos la cuenta regresiva si es una persona la que está pensando.
     if (turno.conectado) gestor.fijarTurnoVence(codigo, Date.now() + espera);
     poner(codigo, espera, () => gestor.jugarAutomatico(codigo));
@@ -196,9 +271,48 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
 
     const jugador = () => ({ id: jugadorId, nombre });
 
+    socket.on('cola:entrar', (datos, responder) =>
+      manejar(responder, async () => {
+        const { ciudad: ciudadId, modo } = esquemaCola.parse(datos);
+        const ciudad = buscarCiudad(ciudadId);
+        if (!ciudad) throw new ErrorParaUsuario('Esa ciudad no existe.');
+        if (gestor.mesaDe(jugadorId)) throw new ErrorMesa('Ya estás en una mesa.');
+        const usuario = await buscarUsuario(bd, usuarioId);
+        if (!usuario || nivelDesdeXp(usuario.xp) < ciudad.nivelMinimo) {
+          throw new ErrorParaUsuario(`${ciudad.nombre} se desbloquea en el nivel ${ciudad.nivelMinimo}.`, 403);
+        }
+        await exigirSaldo(usuarioId, ciudad.entrada);
+
+        const grupo = colas.entrar({ id: jugadorId, nombre }, ciudad.id, modo);
+        if (grupo) await armarMesaDeCiudad(grupo, ciudad.id, modo);
+        else avisarCola(ciudad.id, modo);
+        return {};
+      }),
+    );
+
+    socket.on('cola:salir', (responder) =>
+      manejar(responder, async () => {
+        sacarDeCola(jugadorId);
+        return {};
+      }),
+    );
+
+    socket.on('mesa:contraIA', (datos, responder) =>
+      manejar(responder, async () => {
+        const { modo, ...opcionesConfig } = esquemaContraIA.parse(datos);
+        sacarDeCola(jugadorId);
+        const codigo = gestor.crearMesaLlena([{ id: jugadorId, nombre }], modo, opcionesConfig, { contraIA: true });
+        gestor.empezar(codigo); // sin cobro: es de práctica
+        void socket.join(codigo);
+        huboCambio(codigo);
+        return { codigo };
+      }),
+    );
+
     socket.on('mesa:crear', (datos, responder) =>
       manejar(responder, async () => {
         const { modo, apuesta = 0, ...opcionesConfig } = esquemaCrearMesa.parse(datos);
+        sacarDeCola(jugadorId);
         await exigirSaldo(usuarioId, apuesta);
         const r = gestor.crearMesa(jugador(), modo, opcionesConfig, apuesta);
         void socket.join(r.codigo);
@@ -210,6 +324,7 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
     socket.on('mesa:unirse', (datos, responder) =>
       manejar(responder, async () => {
         const { codigo } = esquemaUnirse.parse(datos);
+        sacarDeCola(jugadorId);
         const mesa = gestor.buscar(codigo);
         if (mesa) await exigirSaldo(usuarioId, mesa.apuesta);
         const r = gestor.unirse(jugador(), codigo);
@@ -258,6 +373,7 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
         return; // todavía tiene otra conexión abierta
       }
       conexiones.delete(usuarioId);
+      sacarDeCola(jugadorId); // nadie quiere que le armen una mesa con alguien que ya no está
       const codigo = gestor.mesaDe(jugadorId)?.codigo;
       if (!codigo) return;
       gestor.desconectar(jugadorId);
@@ -270,12 +386,9 @@ export async function iniciarServidor(opciones: OpcionesServidor): Promise<Servi
       void socket.join(mesa.codigo);
       huboCambio(mesa.codigo);
     }
-    socket.emit('sesion:iniciada', {
-      jugadorId,
-      nombre,
-      monedas: await banco.saldo(usuarioId),
-      reconectado: mesa !== null,
-    });
+    const usuario = await buscarUsuario(bd, usuarioId);
+    if (!usuario) return void socket.disconnect(true);
+    socket.emit('sesion:iniciada', { jugadorId, usuario: usuarioPublico(usuario), reconectado: mesa !== null });
   });
 
   await new Promise<void>((resolver) => http.listen(puerto, resolver));
