@@ -6,3 +6,5 @@ export * from './juego/repartir.js';
 export * from './juego/mano.js';
 export * from './juego/mesa.js';
 export * from './juego/salida.js';
+export * from './juego/estado-mano.js';
+export * from './juego/vista.js';
